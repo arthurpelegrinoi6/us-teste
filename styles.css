@@ -631,3 +631,4 @@ a.song-line:active .go{opacity:.7}
 .appbar .acts{flex-wrap:nowrap;align-items:center;gap:10px}
 .appbtn{white-space:nowrap}
 .appbar .acts .appbtn.sel{min-height:34px;padding:0 14px;margin-right:0}
+.appbar .acts .appbtn{display:flex;flex-direction:row;align-items:center;gap:6px}
