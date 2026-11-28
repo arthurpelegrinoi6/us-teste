@@ -79,7 +79,7 @@ const IC = {
   edit: '<path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>', pinfill: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3Z" fill="currentColor"/><path d="M12 15v6"/>',
   album: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="m4 15.5 4.6-4.2 3.6 3.2 2.8-2.4 5 4.4"/><circle cx="15.5" cy="8.8" r="1.2"/>', download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
   heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.2C19.5 15.4 12 20 12 20Z"/>', minus: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
-  alarm: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5"/><path d="M4.5 5.5 7.5 3M19.5 5.5 16.5 3"/>', tcheck: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>'
+  link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>', alarm: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5"/><path d="M4.5 5.5 7.5 3M19.5 5.5 16.5 3"/>', tcheck: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>'
 };
 function ic(name, size = 22, sw = 2) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[name]}</svg>`;
@@ -1276,6 +1276,7 @@ function calHTML() {
     ${later.length ? `<div class="dl-h">Depois</div>${later.map(e => evRow(e, true)).join("")}` : ""}
   </div>
   ${card}
+  <button class="gcal-open" data-act="google">${ic("link", 16, 2.2)}<span>Ver no Google Agenda</span>${ic("next", 14, 2.4)}</button>
   <div style="height:20px"></div>`;
 }
 
@@ -2579,6 +2580,57 @@ function openCalForm(cal) {
   }, true);
 }
 
+/* ============ agenda no Google (link .ics privado, só do Us para o Google) ============ */
+const FEED_URL = t => `${SB_URL}/functions/v1/agenda-ics?t=${t}`;
+async function feedToken(rotate) {
+  const t = await q(sb.rpc("us_calendar_feed", { rotate: !!rotate }));
+  if (typeof t !== "string" || t.length < 32) throw new Error("feed");
+  return t;
+}
+function openGoogleAgenda(urlPronta) {
+  const m = { st: "load", url: "", msg: "" };
+  const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+  const load = async rotate => {
+    m.st = "load"; if (SH && SH.model === m) drawSheet();
+    try { m.url = FEED_URL(await feedToken(rotate)); m.st = "ok"; }
+    catch (e) { m.st = "err"; m.msg = friendly(e, "Não consegui criar o link agora. Tente de novo."); }
+    if (SH && SH.model === m) drawSheet();
+  };
+  openSheet({
+    model: m, focus: false,
+    view: () => {
+      if (m.st === "load") return `<h3>Agenda no Google</h3><p class="hint" role="status">Criando o seu link…</p>`;
+      if (m.st === "err") return `<h3>Agenda no Google</h3>${hint(m.msg)}<button class="btn" data-s="retry">Tentar de novo</button><button class="btn ghost" data-s="fechar">Fechar</button>`;
+      return `<h3>Agenda no Google</h3>
+      <p class="hint">Os compromissos e as datas de vocês aparecem no seu Google Agenda, por um link só seu. A cópia vai do Us para o Google. O que você mudar lá não volta para cá.</p>
+      <ol class="gsteps">
+        <li>No computador, abra calendar.google.com.</li>
+        <li>Ao lado de “Outras agendas”, clique no + e em “Do URL”.</li>
+        <li>Cole o link e clique em “Adicionar agenda”.</li>
+      </ol>
+      <p class="hint">Depois disso ela aparece sozinha no seu celular.</p>
+      <div class="glink"><input readonly value="${esc(m.url)}" aria-label="Seu link da agenda" data-s="sel" autocomplete="off" spellcheck="false"></div>
+      <button class="btn" data-s="copiar">Copiar link</button>
+      ${apple ? `<a class="btn ghost" href="${esc(m.url.replace(/^https:/, "webcal:"))}">Abrir no Calendário do iPhone</a>` : ""}
+      <p class="hint gsmall">O Google leva algumas horas para atualizar. Um compromisso novo pode demorar a aparecer lá. Seu aniversário fica de fora, como no Us. Não passe o link para ninguém: quem tem o link vê a agenda.</p>
+      <button class="btn warn" data-s="trocar">Trocar link</button>
+      <button class="btn ghost" data-s="fechar">Fechar</button>`;
+    },
+    on: {
+      sel: t => { try { t.select(); } catch (x) { } },
+      copiar: async () => { const ok = await copyText(m.url); toast(ok ? "Link copiado." : "Não consegui copiar. Segure no link, selecione e copie."); },
+      retry: () => load(false),
+      fechar: () => closeSheet(),
+      trocar: () => askConfirm("Trocar o link?", "O link de agora para de atualizar. O que já está no Google continua lá até você remover a agenda antiga. Para continuar recebendo, adicione o link novo.", "Trocar link", async () => {
+        const novo = await feedToken(true);
+        openGoogleAgenda(FEED_URL(novo)); toast("Link novo criado.");
+      })
+    }
+  });
+  if (urlPronta) { m.url = urlPronta; m.st = "ok"; drawSheet(); }
+  else load(false);
+}
+
 /* ---- avisos no celular ---- */
 const VAPID = "BEJClVUgE08Luw7szg-0m4oUhYPAF2XOnhjoFln8EZ1Ohv77ecnBW6J2c07oNfxcj4VOxz61MF8plfUp1-RvUa8";
 const b64ToU8 = s => { const p = "=".repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
@@ -2716,7 +2768,7 @@ $("main").addEventListener("click", e => {
     feitas: () => { UI.tarefasFeitas = !UI.tarefasFeitas; render(true); },
     novalista: openNewList, novasecao: newSection, darnota: toggleRated, organizar, voltarlista: () => { UI.openList = null; render(); }, fixar: togglePin, apagarlista: deleteList, copiarlista: copyList,
     hoje: () => { const n = todayDate(); UI.calY = n.getFullYear(); UI.calM = n.getMonth(); UI.selDay = ymd(n); render(true); },
-    evento: () => openEventForm(), calendarios: openCalendarios
+    evento: () => openEventForm(), calendarios: openCalendarios, google: () => openGoogleAgenda()
   }[d.act];
   if (A) A();
 });

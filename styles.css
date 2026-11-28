@@ -632,3 +632,18 @@ a.song-line:active .go{opacity:.7}
 .appbtn{white-space:nowrap}
 .appbar .acts .appbtn.sel{min-height:34px;padding:0 14px;margin-right:0}
 .appbar .acts .appbtn{display:flex;flex-direction:row;align-items:center;gap:6px}
+
+/* agenda no Google */
+.gcal-open{display:flex;align-items:center;justify-content:center;gap:7px;width:calc(100% - 32px);margin:14px 16px 0;min-height:44px;border-radius:12px;color:var(--ink-2);font-size:13.5px;font-weight:600}
+.gcal-open svg{flex:none;opacity:.8}
+.gcal-open:active{background:var(--group)}
+.gsteps{list-style:none;counter-reset:g;margin:2px 0 8px;padding:0}
+.gsteps li{counter-increment:g;display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.35}
+.gsteps li:last-child{border-bottom:1px solid var(--line)}
+.gsteps li::before{content:counter(g);flex:none;width:24px;height:24px;margin-top:-1px;border-radius:50%;background:var(--rose);color:var(--red-deep);font-weight:700;font-size:13px;display:grid;place-items:center}
+.glink{margin:12px 0 4px}
+.glink input{width:100%;font:inherit;font-size:13px;color:var(--ink-2);background:var(--group);border:1.5px solid var(--line-strong);border-radius:12px;padding:12px 14px;min-height:48px;text-overflow:ellipsis}
+.glink input:focus{outline:2px solid var(--red);outline-offset:1px;border-color:var(--red)}
+.sheet a.btn{text-decoration:none}
+.sheet a.btn+.hint,.sheet .btn+.hint.gsmall{margin-top:12px}
+.sheet .hint.gsmall{font-size:12.5px;margin:12px 0 14px}
