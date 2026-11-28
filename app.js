@@ -2603,15 +2603,18 @@ function openGoogleAgenda(urlPronta) {
       if (m.st === "err") return `<h3>Agenda no Google</h3>${hint(m.msg)}<button class="btn" data-s="retry">Tentar de novo</button><button class="btn ghost" data-s="fechar">Fechar</button>`;
       return `<h3>Agenda no Google</h3>
       <p class="hint">Os compromissos e as datas de vocês aparecem no seu Google Agenda, por um link só seu. A cópia vai do Us para o Google. O que você mudar lá não volta para cá.</p>
+      <a class="btn" href="${esc("https://calendar.google.com/calendar/r?cid=" + encodeURIComponent(m.url.replace(/^https:/, "webcal:")))}" target="_blank" rel="noopener noreferrer">Adicionar ao Google Agenda</a>
+      <p class="hint">O Google abre e pergunta se quer adicionar a agenda. Confirme e pronto: ela aparece no computador e no celular.</p>
+      ${apple ? `<a class="btn ghost" href="${esc(m.url.replace(/^https:/, "webcal:"))}">Adicionar ao Calendário do iPhone</a>` : ""}
+      <details class="gmanual"><summary>Não abriu? Faça pelo link</summary>
       <ol class="gsteps">
         <li>No computador, abra calendar.google.com.</li>
         <li>Ao lado de “Outras agendas”, clique no + e em “Do URL”.</li>
         <li>Cole o link e clique em “Adicionar agenda”.</li>
       </ol>
-      <p class="hint">Depois disso ela aparece sozinha no seu celular.</p>
       <div class="glink"><input readonly value="${esc(m.url)}" aria-label="Seu link da agenda" data-s="sel" autocomplete="off" spellcheck="false"></div>
-      <button class="btn" data-s="copiar">Copiar link</button>
-      ${apple ? `<a class="btn ghost" href="${esc(m.url.replace(/^https:/, "webcal:"))}">Abrir no Calendário do iPhone</a>` : ""}
+      <button class="btn ghost" data-s="copiar">Copiar link</button>
+      </details>
       <p class="hint gsmall">O Google leva algumas horas para atualizar. Um compromisso novo pode demorar a aparecer lá. Seu aniversário fica de fora, como no Us. Não passe o link para ninguém: quem tem o link vê a agenda.</p>
       <button class="btn warn" data-s="trocar">Trocar link</button>
       <button class="btn ghost" data-s="fechar">Fechar</button>`;

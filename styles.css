@@ -647,3 +647,8 @@ a.song-line:active .go{opacity:.7}
 .sheet a.btn{text-decoration:none}
 .sheet a.btn+.hint,.sheet .btn+.hint.gsmall{margin-top:12px}
 .sheet .hint.gsmall{font-size:12.5px;margin:12px 0 14px}
+.gmanual{margin:14px 0 6px;border-top:1px solid var(--line);padding-top:10px}
+.gmanual summary{cursor:pointer;color:var(--red);font-weight:700;font-size:14.5px;min-height:40px;display:flex;align-items:center;list-style:none}
+.gmanual summary::-webkit-details-marker{display:none}
+.gmanual summary::after{content:"›";margin-left:6px;transition:transform .2s}
+.gmanual[open] summary::after{transform:rotate(90deg)}
