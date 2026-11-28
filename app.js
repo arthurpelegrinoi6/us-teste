@@ -744,7 +744,7 @@ function dsPath(x0, y0, x1, y1) {
 }
 function dsLoop() {
   if (!DS || !DS.active) return;
-  const r = DS.host.getBoundingClientRect(), top = r.top + 84, bot = r.bottom - 150;
+  const r = DS.host.getBoundingClientRect(), sb = $("selbar"), top = r.top + 84, bot = (sb && !sb.hidden ? sb.getBoundingClientRect().top : r.bottom) - 60;   /* a faixa de rolar começa acima da barra de ações */
   let v = 0;
   if (DS.ly < top) v = -Math.min(1, (top - DS.ly) / 70) * 20; else if (DS.ly > bot) v = Math.min(1, (DS.ly - bot) / 70) * 20;
   if (v) { DS.host.scrollTop += v; dsAt(DS.lx, DS.ly); drawSelbar(); }
