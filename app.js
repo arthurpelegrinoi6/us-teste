@@ -630,7 +630,8 @@ function venceTag(m) {
   return { txt: d + "d", long: plural(d, "dia", "dias"), hot: false };
 }
 const horasRest = m => (new Date(m.expires_at) - Date.now()) / 36e5;
-const quandoH = h => h <= 24 ? "hoje" : h <= 48 ? "amanhã" : `em ${Math.ceil(h / 24)} dias`;
+/* mesma conta da etiqueta: dias inteiros restantes; nas últimas 24h, horas */
+const quandoH = h => h < 1 ? "em menos de 1 hora" : h <= 24 ? `em ${plural(Math.ceil(h), "hora", "horas")}` : `em ${plural(Math.floor(h / 24), "dia", "dias")}`;
 const CHK = '<span class="chk"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>';
 function thumbMedia(m) {
   return m.kind === "video"
@@ -804,7 +805,7 @@ function renderFeedList() {
   const posts = feedPosts(); if (!posts.length) { closeFeedList(); return; }
   const y = feedlist.scrollTop;
   const minis = S.members.map(x => x.avatar_path ? `<span>${imgTag(x.avatar_path, "")}</span>` : `<span class="init" aria-hidden="true">${esc((x.display_name || "?").charAt(0).toUpperCase())}</span>`).join("");
-  feedlist.innerHTML = `<div class="appbar"><button class="back" data-act="fecharfeed" aria-label="Voltar para o feed">${ic("back", 22)}Feed</button><span class="ftitle">Posts</span><span class="fsp"></span></div>${posts.map(m => postHTML(m, minis)).join("")}<div style="height:30px"></div>`;
+  feedlist.innerHTML = `<div class="appbar"><button class="back" data-act="fecharfeed" aria-label="Voltar para o feed">${ic("back", 22)}Feed</button></div>${posts.map(m => postHTML(m, minis)).join("")}<div style="height:30px"></div>`;
   feedlist.scrollTop = y; hydrate();
 }
 function openFeedList(id) {
