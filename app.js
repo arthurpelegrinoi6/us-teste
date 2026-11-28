@@ -77,6 +77,8 @@ const IC = {
   x: '<path d="M6 6l12 12M18 6 6 18"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   grip: '<path d="M5 9h14M5 15h14"/>', repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   edit: '<path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>', pinfill: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3Z" fill="currentColor"/><path d="M12 15v6"/>',
+  album: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="m4 15.5 4.6-4.2 3.6 3.2 2.8-2.4 5 4.4"/><circle cx="15.5" cy="8.8" r="1.2"/>', download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.2C19.5 15.4 12 20 12 20Z"/>', minus: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
   alarm: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5"/><path d="M4.5 5.5 7.5 3M19.5 5.5 16.5 3"/>', tcheck: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>'
 };
 function ic(name, size = 22, sw = 2) {
@@ -85,10 +87,10 @@ function ic(name, size = 22, sw = 2) {
 const PLAY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5Z"/></svg>';
 
 /* ============ estado ============ */
-const S = { user: null, members: [], couple: null, media: [], passeio: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], loaded: false, lastLoad: 0 };
+const S = { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], loaded: false, lastLoad: 0 };
 const t0 = todayDate();
 const UI = {
-  tab: "feed", seg: "datas", openList: null, panel: null, viewer: null,
+  tab: "feed", seg: "comp", openList: null, panel: null, viewer: null, vlist: null, vdir: 0, feedList: false,
   sel: null, calY: t0.getFullYear(), calM: t0.getMonth(), selDay: ymd(t0),
   authTab: "entrar", authEmail: "", recovery: false, onbMode: "criar"
 };
@@ -181,7 +183,8 @@ async function loadData() {
   ]);
   S.dates = dts; S.sections = secs; S.taskRem = rems;
   S.dayTitles = dtit;
-  S.couple = couple; S.media = media.filter(m => !m.expires_at); S.passeio = media.filter(m => m.expires_at); S.trips = trips; S.lists = lists; S.items = items; S.events = events; S.calendars = cals;
+  S.couple = couple; S.media = media.filter(m => !m.expires_at || new Date(m.expires_at) > Date.now());   /* já vencida e ainda não apagada pela limpeza: some da tela */
+   S.trips = trips; S.lists = lists; S.items = items; S.events = events; S.calendars = cals;
   S.loaded = true; S.lastLoad = Date.now();
   return true;
 }
@@ -501,7 +504,7 @@ async function signOut() {
   resetState(); UI.authTab = "entrar"; showAuth();
 }
 function resetState() {
-  Object.assign(S, { user: null, members: [], couple: null, media: [], passeio: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], loaded: false });
+  Object.assign(S, { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], loaded: false });
   Object.assign(UI, { tab: "feed", openList: null, panel: null, viewer: null, dflow: null });
   urlCache.clear(); closePanel(true); closeViewer(true); closeSheet();
 }
@@ -527,7 +530,7 @@ function enterApp() {
   gate.hidden = true; app.hidden = false;
   document.querySelectorAll(".tab").forEach(t => t.dataset.tab === UI.tab ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current"));
   render();
-  if (UI.abrirPasseio) { UI.abrirPasseio = false; openPanel("passeio"); }
+  if (UI.abrirPasseio) { UI.abrirPasseio = false; UI.seg = "comp"; }
   if (UI.abrirTarefa) { const a = UI.abrirTarefa; UI.abrirTarefa = null; abrirTarefaDoAviso(a.id, a.modo); }
 }
 
@@ -539,7 +542,7 @@ function render(keep) {
   $("fab").innerHTML = UI.tab === "listas" && UI.openList === null ? `<button class="compose" data-act="novalista" aria-label="Nova lista">${ic("edit", 22)}</button>`
     : UI.tab === "tarefas" && tasksList() ? `<button class="compose" data-act="novatarefa" aria-label="Nova tarefa">${ic("plus", 24, 2.4)}</button>` : "";
   view.scrollTop = keep ? y : 0;
-  fitAll();
+  fitAll(); drawSelbar();
   document.querySelectorAll(".tab").forEach(t => t.dataset.tab === UI.tab ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current"));
   hydrate();
 }
@@ -597,7 +600,7 @@ function feedHTML() {
     <div class="avs">${ms.map(m => avatar(m)).join("")}</div>
     <h1 class="names">${esc(names)}</h1>
     <div class="bio">${start}</div>
-    <div class="stats"><div><b>${fmtN(posts.length)}</b><span>no feed</span></div><div><b>${fmtN(S.media.length)}</b><span>fotos e vídeos</span></div><div><b>${fmtN(S.trips.length)}</b><span>viagens</span></div></div>
+    <div class="stats"><div><b>${fmtN(posts.length)}</b><span>no feed</span></div><div><b>${fmtN(S.media.length)}</b><span>fotos e vídeos</span></div><div><b>${fmtN(S.trips.length)}</b><span>álbuns</span></div></div>
     <div class="prof-btns"><button class="pbtn" data-act="editar">Editar perfil</button><button class="pbtn red" data-act="novo">Novo post</button></div>
   </div>
   ${invite}
@@ -608,100 +611,214 @@ function feedHTML() {
 
 /* ---- fotos e vídeos ---- */
 function groupBy(arr, keyFn) { const m = new Map(); arr.forEach(x => { const k = keyFn(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return m; }
-function tripMedia(id) { return S.media.filter(m => m.trip_id === id); }
+/* Compartilhamento = o que não está no feed nem num álbum (some 7 dias depois do envio). Álbum = viagem (trips); a foto está no álbum quando trip_id existe. */
+const isProt = m => !!(m.in_feed || m.trip_id);
+const compart = () => S.media.filter(m => !isProt(m));
+const cmpAlbum = (a, b) => a.taken_at.localeCompare(b.taken_at) || cmpShot(a, b);
+const tripMedia = id => S.media.filter(m => m.trip_id === id).sort(cmpAlbum);
+function compartDias() {
+  const g = groupBy(compart(), m => m.taken_at);
+  return [...g.keys()].sort().reverse().map(day => ({ day, list: g.get(day).sort(cmpShot) }));
+}
+/* contagem regressiva: nada até faltar 4 dias; depois "3d", "2d", "1d"; nas últimas 24 horas, horas ("12h", "<1h") */
+function venceTag(m) {
+  if (!m.expires_at) return null;
+  const h = (new Date(m.expires_at) - Date.now()) / 36e5;
+  if (!(h > 0) || h >= 96) return null;
+  if (h <= 24) return h < 1 ? { txt: "<1h", long: "menos de 1 hora", hot: true } : { txt: Math.ceil(h) + "h", long: plural(Math.ceil(h), "hora", "horas"), hot: true };
+  const d = Math.floor(h / 24);
+  return { txt: d + "d", long: plural(d, "dia", "dias"), hot: false };
+}
+const horasRest = m => (new Date(m.expires_at) - Date.now()) / 36e5;
+const quandoH = h => h <= 24 ? "hoje" : h <= 48 ? "amanhã" : `em ${Math.ceil(h / 24)} dias`;
+const CHK = '<span class="chk"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>';
+function thumbMedia(m) {
+  return m.kind === "video"
+    ? `<video data-path="${esc(m.path)}" data-thumb="1" preload="metadata" muted playsinline aria-hidden="true"></video><span class="vid">${PLAY}</span>`
+    : imgTag(m.thumb_path || m.path, "", 'loading="lazy" decoding="async"');
+}
+/* miniatura da grade (Compartilhamento e álbum): com marca de seleção e contagem regressiva */
+function selTile(m, sel) {
+  const t = venceTag(m);
+  const lab = `${m.kind === "video" ? "Vídeo" : "Foto"} de ${esc(fmtShort(m.taken_at))}${t ? `, some em ${t.long}` : ""}`;
+  return `<button class="tile ptile" data-pm="${m.id}" ${sel ? `aria-pressed="${sel.has(m.id)}"` : ""} aria-label="${lab}">${thumbMedia(m)}${t ? `<span class="vence${t.hot ? " hot" : ""}" aria-hidden="true">${t.txt}</span>` : ""}${sel ? CHK : ""}</button>`;
+}
+const contaItens = rows => {
+  const v = rows.filter(r => r.kind === "video").length, f = rows.length - v;
+  return v === 0 ? plural(f, "foto", "fotos") : f === 0 ? plural(v, "vídeo", "vídeos") : `${rows.length} fotos e vídeos`;
+};
+function compartBody() {
+  const sel = UI.sel;
+  if (!compart().length) return `<div class="empty-state"><h3>Nada no Compartilhamento</h3><p>Tudo que vocês subirem chega aqui, em alta qualidade, e fica ${COMPART_DIAS} dias. Guardem as preferidas num álbum ou no feed.</p><button class="btn small" data-act="subir">Subir fotos e vídeos</button></div>`;
+  const grupos = compartDias().map(({ day, list }) => {
+    const nome = dayTitle(day), quem = new Set(list.map(m => m.created_by));
+    const quemTxt = quem.size > 1 ? "Os dois enviaram" : quem.has(null) || quem.has(undefined) ? "" : `${esc(nameOf([...quem][0]))} enviou`;
+    const prazos = list.filter(m => m.expires_at).map(horasRest);
+    const meta = [nome ? esc(dayLabel(day)) : "", plural(list.length, "item", "itens"), quemTxt, prazos.length ? `o primeiro some ${quandoH(Math.min(...prazos))}` : ""].filter(Boolean).join(" · ");
+    const marcadas = sel ? list.filter(m => sel.has(m.id)).length : 0;
+    const acao = sel ? `<button class="link-sm" data-pday="${day}">${marcadas === list.length ? "Desmarcar o dia" : "Marcar o dia"}</button>` : `<button class="link-sm" data-pday="${day}">Salvar o dia</button>`;
+    const cab = nome
+      ? `<button class="pday-t" data-dayname="${day}" aria-label="Mudar o nome do dia">${esc(nome)}${ic("edit", 14, 2)}</button>`
+      : `<h3>${esc(dayLabel(day))}</h3>`;
+    return `<section class="pday"><div class="pday-h"><div style="min-width:0">${cab}<div class="pday-m">${meta}</div>${nome ? "" : `<button class="link-sm" data-dayname="${day}" style="margin-top:2px">Dar um nome ao dia</button>`}</div>${acao}</div>
+      <div class="pgrid">${list.map(m => selTile(m, sel)).join("")}</div></section>`;
+  }).join("");
+  const topo = sel
+    ? `<p class="cp-info">Toque nas fotos e vídeos que vocês querem guardar.</p>`
+    : `<p class="cp-info">Some ${COMPART_DIAS} dias depois do envio. O que ficar num álbum ou no feed nunca some.</p><div class="bar-actions"><button class="pbtn red" data-act="s-escolher">Selecionar</button><button class="pbtn" data-act="p-salvar-todas">Salvar tudo no celular</button></div>`;
+  return `${topo}${grupos}<div style="height:${sel ? 130 : 16}px"></div>`;
+}
+function albunsBody() {
+  const trips = [...S.trips].sort((a, b) => String(b.start_date || "").localeCompare(String(a.start_date || "")) || String(b.created_at).localeCompare(String(a.created_at)));
+  const cards = trips.map(t => {
+    const ms = tripMedia(t.id), first = ms.find(m => m.kind === "photo");
+    const sub = t.start_date || t.end_date ? rangeLabel(t.start_date, t.end_date) : plural(ms.length, "item", "itens");
+    return `<button class="album" data-trip="${t.id}"><div class="cv ${first ? "" : "ph"}">${first ? imgTag(first.thumb_path || first.path, "", 'loading="lazy"') : ic("album", 30, 1.8)}<span class="cnt">${ms.length ? fmtN(ms.length) : "vazio"}</span></div><b>${esc(t.name)}</b><span>${esc(sub)}</span></button>`;
+  }).join("");
+  return `<div class="albums"><button class="album new" data-act="novoalbum" aria-label="Novo álbum"><div class="cv">${ic("plus", 26)}<span style="display:block;margin-top:4px;position:absolute;bottom:14px">Novo álbum</span></div></button>${cards}</div>`
+    + (trips.length ? "" : `<p class="none" style="padding:0 16px">Álbum é onde ficam as fotos e vídeos que vocês querem guardar para sempre. Crie um e jogue nele as preferidas do Compartilhamento.</p>`);
+}
 function fotosHTML() {
-  const total = S.media.length, vids = S.media.filter(m => m.kind === "video").length;
-  let body = "";
-  if (!total && UI.seg !== "viagens") {
-    body = `<div class="empty-state"><h3>Nenhuma foto ainda</h3><p>Suba as primeiras fotos e vídeos de vocês. Só vocês dois veem.</p><button class="btn small" data-act="subir">Subir fotos</button></div>`;
-  } else if (UI.seg === "datas") {
-    const g = groupBy(S.media, m => m.taken_at.slice(0, 7));
-    body = [...g.keys()].sort().reverse().map(k => {
-      const [y, mo] = k.split("-"), list = g.get(k);
-      return `<div class="mhead"><h3>${cap1(MESL[+mo - 1])} ${y}</h3><span>${plural(list.length, "item", "itens")}</span></div><div class="pgrid">${list.map(m => tile(m)).join("")}</div>`;
-    }).join("");
-  } else if (UI.seg === "viagens") {
-    const trips = [...S.trips].sort((a, b) => String(b.start_date || "").localeCompare(String(a.start_date || "")) || String(b.created_at).localeCompare(String(a.created_at)));
-    body = `<div class="albums"><button class="album new" data-act="novaviagem" aria-label="Nova viagem"><div class="cv">${ic("plus", 26)}<span style="display:block;margin-top:4px;position:absolute;bottom:14px">Nova viagem</span></div></button>` + trips.map(t => {
-      const ms = tripMedia(t.id), first = [...ms].sort((a, b) => a.taken_at.localeCompare(b.taken_at)).find(m => m.kind === "photo");
-      return `<button class="album" data-trip="${t.id}"><div class="cv ${first ? "" : "ph"}">${first ? imgTag(first.path, "") : ic("pin", 30, 1.8)}<span class="cnt">${ms.length ? fmtN(ms.length) : "sem fotos"}</span></div><b>${esc(t.name)}</b><span>${esc(rangeLabel(t.start_date, t.end_date))}</span></button>`;
-    }).join("") + `</div>`;
-    if (!trips.length) body += `<p class="none" style="padding:0 16px">Crie uma viagem e junte nela as fotos da estrada, do hotel e do jantar.</p>`;
-  } else {
-    const g = groupBy(S.media.filter(m => m.place && m.place.trim()), m => m.place.trim().toLowerCase());
-    const rows = [...g.values()].map(l => ({ name: l[0].place.trim(), list: l, key: l[0].place.trim().toLowerCase() })).sort((a, b) => b.list.length - a.list.length);
-    const semLugar = S.media.filter(m => !(m.place && m.place.trim())).length;
-    body = rows.length
-      ? `<div class="places">${rows.map(r => `<button class="place" data-place="${esc(r.key)}"><b><span class="pin"></span>${esc(r.name)}</b><span class="th">${r.list.filter(m => m.kind === "photo").slice(0, 3).map(m => `<span>${imgTag(m.path, "")}</span>`).join("")}</span><span class="meta">${plural(r.list.length, "foto ou vídeo", "fotos e vídeos")}</span></button>`).join("")}</div>`
-      : `<div class="empty-state"><h3>Nenhum lugar marcado</h3><p>Abra uma foto e escreva onde ela foi tirada. Os lugares aparecem aqui.</p></div>`;
-    if (rows.length && semLugar) body += `<p class="none" style="padding:0 16px">${plural(semLugar, "item sem lugar", "itens sem lugar")}. Abra a foto para marcar onde foi.</p>`;
-  }
+  const total = S.media.length, vids = S.media.filter(m => m.kind === "video").length, seg = UI.seg === "albuns" ? "albuns" : "comp", nComp = compart().length;
   return `
   <div class="appbar"><span style="font-weight:700;font-size:15px">Tudo de vocês</span>
     <span class="acts"><button data-act="subir" aria-label="Subir fotos e vídeos" style="display:flex;gap:6px;align-items:center;color:var(--red);font-weight:700;font-size:14.5px">${ic("upload", 20, 2.2)}Subir</button></span></div>
   <h1 class="big-title">Fotos e vídeos</h1>
   <p class="sub-title">${plural(total, "item", "itens")} dos dois · ${plural(vids, "vídeo", "vídeos")}</p>
-  ${passeioCardHTML()}
-  <div class="seg" role="group" aria-label="Organizar por">
-    <button data-seg="datas" aria-pressed="${UI.seg === "datas"}">Datas</button>
-    <button data-seg="viagens" aria-pressed="${UI.seg === "viagens"}">Viagens</button>
-    <button data-seg="lugares" aria-pressed="${UI.seg === "lugares"}">Lugares</button>
+  <div class="seg" role="group" aria-label="Fotos e vídeos">
+    <button data-seg="comp" aria-pressed="${seg === "comp"}">Compartilhamento${nComp ? ` <span class="segn">${fmtN(nComp)}</span>` : ""}</button>
+    <button data-seg="albuns" aria-pressed="${seg === "albuns"}">Álbuns</button>
   </div>
-  ${body}<div style="height:16px"></div>`;
+  ${seg === "comp" ? compartBody() : albunsBody()}<div style="height:16px"></div>`;
 }
 
-/* ---- painel (viagem e lugar) ---- */
+/* ---- painel (álbum) ---- */
 function renderPanel() {
   const p = UI.panel; if (!p) return;
-  if (p.type === "passeio") { renderPasseio(); return; }
-  let title = "", sub = "", list = [], actions = "", empty = "";
-  if (p.type === "trip") {
-    const t = S.trips.find(x => x.id === p.id); if (!t) { closePanel(); return; }
-    list = tripMedia(t.id); title = t.name; sub = `${rangeLabel(t.start_date, t.end_date)} · ${plural(list.length, "item", "itens")}`;
-    actions = `<div class="bar-actions"><button class="pbtn red" data-act="trip-upload">Enviar fotos</button><button class="pbtn" data-act="trip-pick">Escolher das já enviadas</button></div>
-      <div class="bar-actions"><button class="pbtn" data-act="trip-del" style="color:#a00f25;flex:none">Apagar viagem</button></div>`;
-    empty = "Nenhuma foto nesta viagem ainda. Envie novas ou escolha entre as que já estão aqui.";
-  } else {
-    list = S.media.filter(m => m.place && m.place.trim().toLowerCase() === p.key);
-    if (!list.length) { closePanel(); return; }
-    title = list[0].place.trim(); sub = plural(list.length, "foto ou vídeo", "fotos e vídeos");
-  }
+  const t = S.trips.find(x => x.id === p.id); if (!t) { closePanel(); return; }
+  const list = tripMedia(t.id), sel = UI.sel, y = panel.scrollTop;
+  const datas = t.start_date || t.end_date ? `${rangeLabel(t.start_date, t.end_date)} · ` : "";
+  const acoes = sel
+    ? `<p class="cp-info" style="margin-top:12px">Toque nas fotos e vídeos.</p>`
+    : `<div class="bar-actions"><button class="pbtn red" data-act="trip-upload">Enviar fotos</button><button class="pbtn" data-act="trip-pick">Juntar das já enviadas</button></div>
+       <div class="bar-actions"><button class="pbtn" data-act="s-escolher" ${list.length ? "" : "disabled"}>Selecionar</button><button class="pbtn" data-act="alb-edit">Renomear</button><button class="pbtn dng" data-act="trip-del">Apagar álbum</button></div>`;
   panel.innerHTML = `<div class="appbar"><button class="back" data-act="fecharpanel" aria-label="Voltar">${ic("back", 22)}Fotos</button><span></span></div>
-    <h1 class="big-title">${esc(title)}</h1><p class="sub-title">${esc(sub)}</p>${actions}
-    ${list.length ? `<div class="pgrid" style="margin-top:14px">${list.map(m => tile(m)).join("")}</div>` : `<p class="none" style="padding:12px 16px">${esc(empty)}</p>`}
-    <div style="height:30px"></div>`;
-  hydrate();
+    <h1 class="big-title">${esc(t.name)}</h1><p class="sub-title">${esc(datas)}${plural(list.length, "item", "itens")} · nunca somem</p>${acoes}
+    ${list.length ? `<div class="pgrid" style="margin-top:14px">${list.map(m => selTile(m, sel)).join("")}</div>` : `<p class="none" style="padding:12px 16px">Nenhuma foto neste álbum ainda. Envie novas ou junte as que estão no Compartilhamento.</p>`}
+    <div style="height:${sel ? 130 : 30}px"></div>`;
+  panel.scrollTop = y;
+  hydrate(); drawSelbar();
 }
-function openPanel(type, idOrKey) { UI.panel = type === "trip" ? { type, id: idOrKey } : { type, key: idOrKey }; if (type === "passeio") UI.sel = null; renderPanel(); panel.scrollTop = 0; panel.classList.add("on"); }
-function closePanel(quick) { UI.panel = null; UI.sel = null; panel.classList.remove("on"); if (quick) panel.innerHTML = ""; }
+function openPanel(type, id) { UI.panel = { type, id }; UI.sel = null; renderPanel(); panel.scrollTop = 0; panel.classList.add("on"); }
+function closePanel(quick) { UI.panel = null; UI.sel = null; panel.classList.remove("on"); if (quick) panel.innerHTML = ""; drawSelbar(); }
 
-/* ---- visualizador (post) ---- */
+/* ---- seleção em vários (Compartilhamento e álbum): barra de ações ---- */
+function drawSelbar() {
+  const el = $("selbar"); if (!el) return;
+  const ctx = !UI.sel ? null : UI.panel && UI.panel.type === "trip" ? "album" : (!UI.panel && UI.tab === "fotos" && UI.seg !== "albuns" ? "comp" : null);
+  if (!ctx) { el.hidden = true; el.innerHTML = ""; return; }
+  const n = UI.sel.size, dis = n ? "" : "disabled";
+  const b = (act, icn, txt, cls = "") => `<button class="sb ${cls}" data-act="${act}" ${dis}>${ic(icn, 21, 1.9)}<span>${txt}</span></button>`;
+  el.hidden = false;
+  el.innerHTML = `<div class="sb-top"><span class="sb-n">${n ? plural(n, "escolhido", "escolhidos") : "Nada escolhido"}</span><button class="link-sm" data-act="s-todas">Marcar todos</button><button class="link-sm" data-act="s-cancelar">Cancelar</button></div>
+    <div class="sb-btns">${b("s-album", "album", "Mover para álbum")}${b("s-salvar", "download", "Salvar no celular")}${b("s-feed", "heart", "Pôr no feed")}${ctx === "album" ? b("s-tirar", "minus", "Tirar do álbum") : ""}${b("s-apagar", "trash", "Apagar", "dng")}</div>`;
+}
+const ctxIds = () => (UI.panel && UI.panel.type === "trip" ? tripMedia(UI.panel.id) : compartDias().flatMap(d => d.list)).map(m => m.id);
+const selRender = () => { if (UI.panel) renderPanel(); else render(true); };
+function toggleSel(id) { if (!UI.sel) return; UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); selRender(); }
+const selRows = () => [...(UI.sel || [])].map(findMedia).filter(Boolean);
+
+/* ---- visualizador (uma foto; arrastar para o lado passa para a seguinte) ---- */
 function renderViewer() {
   const m = findMedia(UI.viewer);
   if (!m) { closeViewer(); return; }
   const trip = m.trip_id ? S.trips.find(t => t.id === m.trip_id) : null;
   const minis = S.members.map(x => x.avatar_path ? `<span>${imgTag(x.avatar_path, "")}</span>` : `<span class="init" aria-hidden="true">${esc((x.display_name || "?").charAt(0).toUpperCase())}</span>`).join("");
+  const lista = UI.vlist || [], idx = lista.indexOf(m.id), temMais = lista.length > 1 && idx >= 0;
   const mediaEl = m.kind === "video"
     ? `<video data-path="${esc(m.path)}" controls playsinline preload="metadata"></video>`
     : imgTag(m.path, m.caption || "Foto");
-  const stage = UI.viewerFeed && m.in_feed
-    ? `<div class="vmedia rev"><div class="print"><div class="ph">${mediaEl}${m.kind === "video" ? "" : `<span class="stamp" aria-hidden="true">${stampTxt(m)}</span>`}</div></div></div>`
-    : `<div class="vmedia">${mediaEl}</div>`;
+  const anim = UI.vdir ? ` vin${UI.vdir > 0 ? "n" : "p"}` : ""; UI.vdir = 0;
+  const nav = temMais ? `${idx > 0 ? `<button class="vnav prev" data-act="v-prev" aria-label="Anterior">${ic("back", 22, 2.2)}</button>` : ""}${idx < lista.length - 1 ? `<button class="vnav next" data-act="v-next" aria-label="Próxima">${ic("next", 22, 2.2)}</button>` : ""}` : "";
+  const t = venceTag(m), vence = m.expires_at ? ` · some ${t ? "em " + t.long : quandoH(horasRest(m))}` : "";
   viewer.innerHTML = `
-    <div class="appbar"><button class="back" data-act="fecharviewer" aria-label="Voltar">${ic("back", 22)}Voltar</button><span></span></div>
+    <div class="appbar"><button class="back" data-act="fecharviewer" aria-label="Voltar">${ic("back", 22)}Voltar</button>${temMais ? `<span class="vcount" aria-live="polite">${idx + 1} de ${lista.length}</span>` : "<span></span>"}</div>
     <div class="post-head"><span class="mini">${minis}</span><div><div class="who">${esc(coupleNames())}</div><div class="where">${esc(m.place || "")}</div></div></div>
-    ${stage}
+    <div class="vmedia${anim}">${mediaEl}${nav}</div>
     <div class="vact">
       <button class="pbtn ${m.in_feed ? "" : "red"}" data-act="v-feed">${m.in_feed ? "Tirar do feed" : "Pôr no feed"}</button>
-      ${m.expires_at ? '<button class="pbtn" data-act="v-save">Salvar no celular</button>' : '<button class="pbtn" data-act="v-edit">Editar detalhes</button>'}
+      <button class="pbtn" data-act="v-album">${trip ? "Mudar de álbum" : "Pôr num álbum"}</button>
+      <button class="pbtn" data-act="v-save">Salvar no celular</button>
+      <button class="pbtn" data-act="v-edit">Editar detalhes</button>
       <button class="pbtn dng" data-act="v-del">Apagar</button>
     </div>
     <div class="post-body">${m.caption ? `<b>${esc(coupleNames())}</b> ${esc(m.caption)}` : `<span style="color:var(--ink-2)">Sem legenda.</span>`}
-      <div class="date">${esc(fmtLong(m.taken_at))}${m.place ? ` · ${esc(m.place)}` : ""}${trip ? ` · ${esc(trip.name)}` : ""}${m.in_feed ? " · no feed" : ""}${m.expires_at ? ` · some ${quando(diasRestantes(m))}` : ""}</div></div>`;
+      <div class="date">${esc(fmtLong(m.taken_at))}${m.place ? ` · ${esc(m.place)}` : ""}${trip ? ` · álbum ${esc(trip.name)}` : ""}${m.in_feed ? " · no feed" : ""}${vence}</div></div>`;
   hydrate();
 }
-function openViewer(id, fromFeed = false) { UI.viewer = id; UI.viewerFeed = fromFeed; renderViewer(); viewer.scrollTop = 0; viewer.classList.add("on"); }
+function openViewer(id, lista) { UI.viewer = id; UI.vlist = lista && lista.includes(id) ? lista : [id]; UI.vdir = 0; renderViewer(); viewer.scrollTop = 0; viewer.classList.add("on"); }
 function closeViewer(quick) { UI.viewer = null; viewer.classList.remove("on"); const v = viewer.querySelector("video"); if (v) v.pause(); if (quick) viewer.innerHTML = ""; }
+function navViewer(d) {
+  if (!UI.viewer || !UI.vlist) return;
+  let i = UI.vlist.indexOf(UI.viewer) + d;
+  while (i >= 0 && i < UI.vlist.length && !findMedia(UI.vlist[i])) i += d;
+  if (i < 0 || i >= UI.vlist.length) return;
+  const v = viewer.querySelector("video"); if (v) v.pause();
+  UI.viewer = UI.vlist[i]; UI.vdir = d; renderViewer(); viewer.scrollTop = 0;
+}
+let SW = null;
+viewer.addEventListener("touchstart", e => {
+  if (e.touches.length !== 1) { SW = null; return; }
+  const t = e.touches[0], el = e.target;
+  SW = { x: t.clientX, y: t.clientY, t: Date.now(), ctl: el.tagName === "VIDEO" && t.clientY > el.getBoundingClientRect().bottom - 56 };   /* não rouba o toque da barra do vídeo */
+}, { passive: true });
+viewer.addEventListener("touchend", e => {
+  const s = SW; SW = null; if (!s || s.ctl || !e.changedTouches.length) return;
+  const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+  if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - s.t < 800) navViewer(dx < 0 ? 1 : -1);
+}, { passive: true });
+viewer.addEventListener("touchcancel", () => { SW = null; }, { passive: true });
+document.addEventListener("keydown", e => {
+  if (!UI.viewer || SH || !viewer.classList.contains("on")) return;
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.key === "ArrowRight") { e.preventDefault(); navViewer(1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); navViewer(-1); }
+});
+
+/* ---- feed aberto como no Instagram: todos os posts em lista, no post tocado ---- */
+const feedlist = $("feedlist");
+const feedPosts = () => S.media.filter(m => m.in_feed);
+function postHTML(m, minis) {
+  const trip = m.trip_id ? S.trips.find(t => t.id === m.trip_id) : null;
+  const mediaEl = m.kind === "video"
+    ? `<video data-path="${esc(m.path)}" controls playsinline preload="metadata"></video>`
+    : imgTag(m.path, m.caption || "Foto", 'loading="lazy" decoding="async"');
+  return `<article class="fpost" data-fp="${m.id}">
+    <div class="post-head"><span class="mini">${minis}</span><div><div class="who">${esc(coupleNames())}</div><div class="where">${esc(m.place || "")}</div></div></div>
+    <div class="vmedia rev"><div class="print"><div class="ph">${mediaEl}${m.kind === "video" ? "" : `<span class="stamp" aria-hidden="true">${stampTxt(m)}</span>`}</div></div></div>
+    <div class="vact"><button class="pbtn" data-act="f-unfeed" data-id="${m.id}">Tirar do feed</button><button class="pbtn" data-act="f-edit" data-id="${m.id}">Editar detalhes</button><button class="pbtn dng" data-act="f-del" data-id="${m.id}">Apagar</button></div>
+    <div class="post-body">${m.caption ? `<b>${esc(coupleNames())}</b> ${esc(m.caption)}` : `<span style="color:var(--ink-2)">Sem legenda.</span>`}
+      <div class="date">${esc(fmtLong(m.taken_at))}${m.place ? ` · ${esc(m.place)}` : ""}${trip ? ` · álbum ${esc(trip.name)}` : ""}</div></div></article>`;
+}
+function renderFeedList() {
+  const posts = feedPosts(); if (!posts.length) { closeFeedList(); return; }
+  const y = feedlist.scrollTop;
+  const minis = S.members.map(x => x.avatar_path ? `<span>${imgTag(x.avatar_path, "")}</span>` : `<span class="init" aria-hidden="true">${esc((x.display_name || "?").charAt(0).toUpperCase())}</span>`).join("");
+  feedlist.innerHTML = `<div class="appbar"><button class="back" data-act="fecharfeed" aria-label="Voltar para o feed">${ic("back", 22)}Feed</button><span class="ftitle">Posts</span><span class="fsp"></span></div>${posts.map(m => postHTML(m, minis)).join("")}<div style="height:30px"></div>`;
+  feedlist.scrollTop = y; hydrate();
+}
+function openFeedList(id) {
+  UI.feedList = true; renderFeedList(); if (!UI.feedList) return;
+  feedlist.classList.add("on");
+  const ir = () => { const el = feedlist.querySelector(`[data-fp="${id}"]`), bar = feedlist.querySelector(".appbar"); feedlist.scrollTop = el ? Math.max(0, el.offsetTop - (bar ? bar.offsetHeight : 0)) : 0; $("main").scrollLeft = 0; feedlist.scrollLeft = 0; };
+  ir(); requestAnimationFrame(ir);
+}
+function closeFeedList(quick) {
+  UI.feedList = false; feedlist.classList.remove("on");
+  feedlist.querySelectorAll("video").forEach(v => v.pause());
+  if (quick) feedlist.innerHTML = "";
+}
+feedlist.addEventListener("play", e => { feedlist.querySelectorAll("video").forEach(v => { if (v !== e.target) v.pause(); }); }, true);
 
 /* ---- listas ---- */
 const cmpItem = (a, b) => (a.position - b.position) || String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id);
@@ -1234,7 +1351,7 @@ function openPicker(o) {
     view: () => {
       const items = pool();
       return `<h3>${esc(o.title)}</h3><p class="hint">${esc(o.hint || "")}</p>
-      ${items.length ? `<div class="picker" role="group" aria-label="Fotos já enviadas">${items.map(x => `<button type="button" class="pick" data-s="tog" data-id="${x.id}" aria-pressed="${m.sel.has(x.id)}" aria-label="${x.kind === "video" ? "Vídeo" : "Foto"} de ${esc(fmtShort(x.taken_at))}">${x.kind === "video" ? `<video data-path="${esc(x.path)}" data-thumb="1" preload="metadata" muted playsinline></video>` : imgTag(x.path, "")}<span class="chk"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span></button>`).join("")}</div>` : `<p class="none">${esc(o.emptyText || "Não há fotos para escolher aqui. Envie novas.")}</p>`}
+      ${items.length ? `<div class="picker" role="group" aria-label="Fotos já enviadas">${items.map(x => `<button type="button" class="pick" data-s="tog" data-id="${x.id}" aria-pressed="${m.sel.has(x.id)}" aria-label="${x.kind === "video" ? "Vídeo" : "Foto"} de ${esc(fmtShort(x.taken_at))}">${x.kind === "video" ? `<video data-path="${esc(x.path)}" data-thumb="1" preload="metadata" muted playsinline></video>` : imgTag(x.thumb_path || x.path, "", 'loading="lazy"')}<span class="chk"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span></button>`).join("")}</div>` : `<p class="none">${esc(o.emptyText || "Não há fotos para escolher aqui. Envie novas.")}</p>`}
       ${o.extra ? `<label class="field"><span>Legenda (opcional)</span><textarea data-m="caption" maxlength="1000" rows="2">${esc(m.caption)}</textarea></label><label class="field"><span>Lugar (opcional)</span><input data-m="place" maxlength="120" value="${esc(m.place)}" autocomplete="off"></label>` : ""}
       <button class="btn" data-s="ok" ${m.sel.size ? "" : "disabled"}>${esc(o.okLabel)}${m.sel.size && o.multi ? ` (${m.sel.size})` : ""}</button>
       <button class="btn ghost" data-s="up">Enviar ${o.onlyPhotos ? "foto nova" : "novas"} do celular</button>${o.push ? '<button class="btn ghost" data-s="back">Voltar</button>' : ""}`;
@@ -1368,7 +1485,7 @@ function openNewPost() {
     onDone: async (ids, m) => {
       const patch = { in_feed: true }; if (m.caption.trim()) patch.caption = m.caption.trim(); if (m.place.trim()) patch.place = m.place.trim();
       const rows = await q(sb.from("media").update(patch).in("id", ids).select());
-      rows.forEach(r => { const i = S.media.findIndex(x => x.id === r.id); if (i >= 0) S.media[i] = r; });
+      rows.forEach(placeRow);
       closeSheet(); refreshViews(); toast(rows.length === 1 ? "Post publicado no feed." : `${rows.length} posts no feed.`);
     },
     onUpload: async (files, m) => {
@@ -1378,8 +1495,8 @@ function openNewPost() {
     }
   });
 }
-function openEditMedia() {
-  const x = S.media.find(v => v.id === UI.viewer); if (!x) return;
+function openEditMedia(id) {
+  const x = findMedia(id || UI.viewer); if (!x) return;
   const m = { caption: x.caption || "", place: x.place || "", trip: x.trip_id || "", date: x.taken_at };
   openSheet({
     model: m, focus: false,
@@ -1387,7 +1504,7 @@ function openEditMedia() {
       <form novalidate>
       <label class="field"><span>Legenda</span><textarea data-m="caption" maxlength="1000" rows="3">${esc(m.caption)}</textarea></label>
       <label class="field"><span>Lugar</span><input data-m="place" maxlength="120" value="${esc(m.place)}" autocomplete="off"></label>
-      <label class="field"><span>Viagem</span><select data-m="trip"><option value="">Nenhuma</option>${S.trips.map(t => `<option value="${t.id}" ${t.id === m.trip ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
+      <label class="field"><span>Álbum</span><select data-m="trip"><option value="">Nenhum</option>${S.trips.map(t => `<option value="${t.id}" ${t.id === m.trip ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
       <label class="field"><span>Data</span><input type="date" data-m="date" value="${esc(m.date)}" max="${ymd(todayDate())}"></label>
       <button class="btn" type="submit">Salvar</button></form>`,
     on: {
@@ -1395,33 +1512,42 @@ function openEditMedia() {
         const patch = { caption: m.caption.trim() || null, place: m.place.trim() || null, trip_id: m.trip || null };
         if (m.date) patch.taken_at = m.date;
         const r = await q(sb.from("media").update(patch).eq("id", x.id).select().single());
-        const i = S.media.findIndex(v => v.id === x.id); if (i >= 0) S.media[i] = r;
+        placeRow(r);
         closeSheet(); refreshViews(); toast("Detalhes salvos.");
       }
     }
   });
 }
-function deleteMedia() {
-  const x = findMedia(UI.viewer); if (!x) return;
+function deleteMedia(id) {
+  const x = findMedia(id || UI.viewer); if (!x) return;
   askConfirm(x.kind === "video" ? "Apagar este vídeo?" : "Apagar esta foto?", "Ela some para os dois e não dá para desfazer.", "Apagar", async () => {
     await q(sb.from("media").delete().eq("id", x.id));
     sb.storage.from("media").remove([x.path, x.thumb_path].filter(Boolean)).catch(() => { });
     if (S.couple.cover_path === x.path) { S.couple = await q(sb.from("couples").update({ cover_path: null }).eq("id", S.couple.id).select().single()); }
-    S.media = S.media.filter(v => v.id !== x.id); S.passeio = S.passeio.filter(v => v.id !== x.id);
-    closeSheet(); closeViewer(); refreshViews(); toast("Apagado.");
+    S.media = S.media.filter(v => v.id !== x.id);
+    closeSheet(); if (UI.viewer === x.id) closeViewer(); refreshViews(); toast("Apagado.");
   });
 }
+/* tirar do feed / pôr no feed. Sem álbum, quem sai do feed volta ao Compartilhamento com 7 dias (o banco decide o prazo) */
+async function toggleFeed(id) {
+  const x = findMedia(id); if (!x) return;
+  try {
+    const r = await q(sb.from("media").update({ in_feed: !x.in_feed }).eq("id", x.id).select().single());
+    placeRow(r); refreshViews();
+    toast(r.in_feed ? "Foi para o feed." : r.expires_at ? `Saiu do feed. Foi para o Compartilhamento, com ${COMPART_DIAS} dias.` : "Saiu do feed.");
+  } catch (err) { toast(friendly(err)); }
+}
 
-/* ============ fotos do passeio ============
-   Quem tirou manda em alta qualidade (até 3000 px), o outro salva tudo no celular, os dois escolhem as
-   preferidas (vão para o feed) e o resto some 30 dias depois do envio (o banco e a limpeza diária cuidam disso). */
-const PARALELO = 3, LOTE_SALVAR = 20, MAX_FULL = 3000, Q_FULL = 0.85, MAX_THUMB = 640, Q_THUMB = 0.8, PASSEIO_DIAS = 30;
-const findMedia = id => S.media.find(x => x.id === id) || S.passeio.find(x => x.id === id) || null;
+/* ============ Compartilhamento (antes "fotos do passeio") ============
+   Tudo que sobe (foto e vídeo) chega aqui. Quem tirou manda em alta qualidade (fotos até 3000 px), o outro salva no celular
+   e os dois escolhem as preferidas: álbum ou feed. O que não for guardado some 7 dias depois do envio
+   (o banco decide o prazo e a limpeza de hora em hora apaga). */
+const PARALELO = 3, LOTE_SALVAR = 20, MAX_FULL = 3000, Q_FULL = 0.85, MAX_THUMB = 640, Q_THUMB = 0.8, COMPART_DIAS = 7;
+const findMedia = id => S.media.find(x => x.id === id) || null;
 const cmpShot = (a, b) => String(a.shot_at || a.created_at).localeCompare(String(b.shot_at || b.created_at)) || a.id.localeCompare(b.id);
-/* põe a linha no lugar certo: com prazo = passeio; sem prazo (foi para o feed ou é antiga) = fotos de sempre */
+/* põe a linha (nova ou mudada) no lugar certo da lista */
 function placeRow(r) {
-  S.media = S.media.filter(x => x.id !== r.id); S.passeio = S.passeio.filter(x => x.id !== r.id);
-  (r.expires_at ? S.passeio : S.media).push(r);
+  S.media = S.media.filter(x => x.id !== r.id); S.media.push(r);
   S.media.sort((a, b) => b.taken_at.localeCompare(a.taken_at) || String(b.created_at).localeCompare(String(a.created_at)));
 }
 const diasRestantes = m => Math.max(0, Math.ceil((new Date(m.expires_at) - Date.now()) / 864e5));
@@ -1431,10 +1557,6 @@ function dayLabel(day) {
   return `${cap1(SEM[d.getDay()])}, ${d.getDate()} ${MES[d.getMonth()]}${y}`;
 }
 const dayTitle = day => { const x = S.dayTitles.find(t => t.day === day); return x ? x.title : ""; };
-function passeioDias() {
-  const g = groupBy(S.passeio, m => m.taken_at);
-  return [...g.keys()].sort().reverse().map(day => ({ day, list: g.get(day).sort(cmpShot) }));
-}
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const canShareFiles = () => { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] })); } catch (e) { return false; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1542,23 +1664,36 @@ async function comRetry(fn) {
     catch (e) { if (!isNetErr(e) || t >= 2) throw e; await sleep(1000 * 2 ** t); }
   }
 }
+async function inserirLinha(row, id) {
+  const ins = await sb.from("media").insert(row).select().single();
+  if (ins.error) {
+    if (ins.error.code === "23505") { const got = await sb.from("media").select("*").eq("id", id).single(); if (got.data) return got.data; }
+    throw ins.error;
+  }
+  return ins.data;
+}
 async function enviarUma(it) {
+  const base = `${S.couple.id}/${it.id}`;
+  if (it.raw) {   /* vídeo e GIF sobem como estão (até 50 MB), sem miniatura */
+    const path = `${base}.${it.raw.ext}`, dt = dateTimeOfMs(it.file.lastModified);
+    return comRetry(async () => {
+      const a = await sb.storage.from("media").upload(path, it.file, { contentType: it.raw.type, upsert: true }); if (a.error) throw a.error;
+      return inserirLinha({
+        id: it.id, couple_id: S.couple.id, path, kind: it.raw.video ? "video" : "photo", taken_at: dt.date, shot_at: `${dt.date}T${dt.time}`, in_feed: false,
+        expires_at: new Date(Date.now() + COMPART_DIAS * 864e5).toISOString()   /* o banco refaz esta conta; é só o sinal de "Compartilhamento" */
+      }, it.id);
+    });
+  }
   if (!it.prep) it.prep = await emFila(() => prepararFoto(it.file));
-  const p = it.prep, base = `${S.couple.id}/${it.id}`;
+  const p = it.prep;
   const path = `${base}.jpg`, thumb_path = `${base}_t.jpg`;
   return comRetry(async () => {
     const a = await sb.storage.from("media").upload(path, p.full, { contentType: "image/jpeg", upsert: true }); if (a.error) throw a.error;
     const b = await sb.storage.from("media").upload(thumb_path, p.thumb, { contentType: "image/jpeg", upsert: true }); if (b.error) throw b.error;
-    const row = {
+    return inserirLinha({
       id: it.id, couple_id: S.couple.id, path, thumb_path, kind: "photo", taken_at: p.day, shot_at: p.shot, in_feed: false,
-      expires_at: new Date(Date.now() + PASSEIO_DIAS * 864e5).toISOString()   /* o banco refaz esta conta; é só o sinal de "passeio" */
-    };
-    const ins = await sb.from("media").insert(row).select().single();
-    if (ins.error) {
-      if (ins.error.code === "23505") { const got = await sb.from("media").select("*").eq("id", it.id).single(); if (got.data) return got.data; }
-      throw ins.error;
-    }
-    return ins.data;
+      expires_at: new Date(Date.now() + COMPART_DIAS * 864e5).toISOString()
+    }, it.id);
   });
 }
 function desenharEnvio() {
@@ -1598,34 +1733,21 @@ async function terminarEnvio() {
   if (ok.length && partner()) { try { await sb.functions.invoke("avisar-fotos", { body: { count: ok.length, days: [...new Set(ok.map(r => r.taken_at))] } }); } catch (e) { } }
   if (falhas.length) {
     progEl.hidden = false;
-    progEl.innerHTML = `<div>${ok.length ? `${plural(ok.length, "foto subiu", "fotos subiram")}. ` : ""}${esc(falhas.slice(0, 2).map(f => f.err).join(" "))}${falhas.length > 2 ? ` E mais ${falhas.length - 2}.` : ""}</div><button data-act="fecharprog">Entendi</button>`;
+    progEl.innerHTML = `<div>${ok.length ? `${plural(ok.length, "arquivo subiu", "arquivos subiram")}. ` : ""}${esc(falhas.slice(0, 2).map(f => f.err).join(" "))}${falhas.length > 2 ? ` E mais ${falhas.length - 2}.` : ""}</div><button data-act="fecharprog">Entendi</button>`;
   } else {
     progEl.hidden = true;
-    if (ok.length) toast(partner() ? `${plural(ok.length, "foto enviada", "fotos enviadas")}. ${partnerName()} recebe o aviso.` : `${plural(ok.length, "foto enviada", "fotos enviadas")}.`);
+    if (ok.length) toast(partner() ? `Enviado: ${contaItens(ok)}. ${partnerName()} recebe o aviso.` : `Enviado: ${contaItens(ok)}.`);
   }
 }
 function iniciarEnvio(files) {
   if (ENVIO && ENVIO.ativo) { toast("Já tem um envio em andamento."); return; }
-  const itens = files.map(f => ({ file: f, id: crypto.randomUUID(), state: "espera", prep: null, err: "" }));
-  ENVIO = { itens, linhas: [], pausado: false, ativo: false, wake: null };
-  rodarEnvio();
-}
-function pedirEnvioPasseio() {
-  pickFiles("image/*,.heic", true, files => {
-    const fotos = files.filter(f => { const t = fileType(f); return t.startsWith("image/") && t !== "image/gif"; });
-    const fora = files.length - fotos.length;
-    if (!fotos.length) { toast("Aqui só entram fotos. Vídeo vai pelo botão Subir."); return; }
-    const p = partner();
-    openSheet({
-      focus: false,
-      view: () => `<h3>${fotos.length === 1 ? "Mandar 1 foto" : `Mandar ${fotos.length} fotos`}</h3>
-        <p class="hint">As fotos vão em alta qualidade e somem ${PASSEIO_DIAS} dias depois do envio, menos as que forem para o feed.${p ? ` ${esc(p.display_name || "Seu par")} recebe um aviso quando terminar.` : ""}</p>
-        ${fora ? `<p class="hint">${plural(fora, "arquivo ficou de fora", "arquivos ficaram de fora")} (não é foto).</p>` : ""}
-        <p class="hint">Deixe o Us aberto até acabar.</p>
-        <button class="btn" data-s="go">Enviar</button><button class="btn ghost" data-s="no">Cancelar</button>`,
-      on: { go: () => { closeSheet(); iniciarEnvio(fotos); }, no: () => closeSheet() }
-    });
+  const itens = files.map(f => {
+    const t = fileType(f), video = t.startsWith("video/");
+    return { file: f, id: crypto.randomUUID(), state: "espera", prep: null, err: "", raw: video || t === "image/gif" ? { video, type: t, ext: video ? VIDEO_EXT[t] : "gif" } : null };
   });
+  ENVIO = { itens, linhas: [], pausado: false, ativo: false, wake: null };
+  UI.seg = "comp"; if (UI.tab === "fotos") render(true);
+  rodarEnvio();
 }
 progEl.addEventListener("click", e => {
   const t = e.target.closest("[data-act]"); if (!t || !ENVIO) return;
@@ -1643,7 +1765,9 @@ async function urlAssinada(path) {
 }
 async function baixarFoto(m, n) {
   const r = await fetch(await urlAssinada(m.path)); if (!r.ok) throw new Error("download");
-  return new File([await r.blob()], `Us-${m.taken_at}-${String(n).padStart(3, "0")}.jpg`, { type: "image/jpeg", lastModified: m.shot_at ? new Date(m.shot_at).getTime() : Date.now() });
+  const ext = (m.path.split(".").pop() || "jpg").toLowerCase();
+  const type = { jpg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm" }[ext] || "image/jpeg";
+  return new File([await r.blob()], `Us-${m.taken_at}-${String(n).padStart(3, "0")}.${ext}`, { type, lastModified: m.shot_at ? new Date(m.shot_at).getTime() : Date.now() });
 }
 function salvarFotos(rows) {
   rows = [...rows].sort((a, b) => a.taken_at.localeCompare(b.taken_at) || cmpShot(a, b));
@@ -1659,18 +1783,18 @@ function salvarNoCelular(rows) {
     model: m, focus: false,
     view: () => {
       const nlote = lotes.length, tot = rows.length;
-      const cab = `<h3>${tot === 1 ? "Salvar 1 foto" : `Salvar ${tot} fotos`}</h3>`;
-      if (m.estado === "fim") return `${cab}<p class="hint">Pronto. ${tot === 1 ? "A foto está" : `As ${tot} fotos estão`} no app Fotos do seu iPhone.</p><button class="btn" data-s="fim">Fechar</button>`;
+      const cab = `<h3>Salvar ${contaItens(rows)}</h3>`;
+      if (m.estado === "fim") return `${cab}<p class="hint">Pronto. ${tot === 1 ? "Está" : "Estão"} no app Fotos do seu iPhone.</p><button class="btn" data-s="fim">Fechar</button>`;
       const lote = nlote > 1 ? `lote ${m.i + 1} de ${nlote}` : "";
-      const intro = nlote > 1 ? `<p class="hint">Para não travar o iPhone, vão ${nlote} lotes de até ${LOTE_SALVAR} fotos. Em cada um, toque em Salvar imagens.</p>` : `<p class="hint">Na janela que abrir, toque em Salvar imagens.</p>`;
+      const intro = nlote > 1 ? `<p class="hint">Para não travar o iPhone, vão ${nlote} lotes de até ${LOTE_SALVAR} arquivos. Em cada um, toque em Salvar imagens.</p>` : `<p class="hint">Na janela que abrir, toque em Salvar imagens.</p>`;
       if (m.estado === "prep") return `${cab}${intro}<p class="hint"><b>Preparando ${lote || "as fotos"}…</b></p><button class="btn" disabled>Preparando…</button>`;
       if (m.estado === "erro") return `${cab}<p class="msg err" role="alert">Não consegui baixar ${lote ? "este lote" : "a foto"}. Confira a internet e tente de novo.</p><button class="btn" data-s="tentar">Tentar de novo</button>`;
-      return `${cab}${intro}${m.aviso ? `<p class="hint">${esc(m.aviso)}</p>` : ""}<button class="btn" data-s="salvar">Salvar ${lote ? `${lote} (${plural(m.files.length, "foto", "fotos")})` : "foto"}</button><button class="btn ghost" data-s="fim">Fechar</button>`;
+      return `${cab}${intro}${m.aviso ? `<p class="hint">${esc(m.aviso)}</p>` : ""}<button class="btn" data-s="salvar">Salvar ${lote ? `${lote} (${plural(m.files.length, "arquivo", "arquivos")})` : "foto"}</button><button class="btn ghost" data-s="fim">Fechar</button>`;
     },
     on: {
       salvar: async () => {
         m.aviso = "";
-        try { await navigator.share({ files: m.files, title: "Fotos do passeio" }); }
+        try { await navigator.share({ files: m.files, title: "Us" }); }
         catch (e) {
           if (e && (e.name === "AbortError" || e.name === "NotAllowedError")) { m.aviso = "A janela foi fechada. Toque de novo para salvar este lote."; if (SH === def) drawSheet(); return; }
           m.estado = "erro"; if (SH === def) drawSheet(); return;
@@ -1712,43 +1836,6 @@ async function baixarNoComputador(rows) {
   } catch (e) { progEl.innerHTML = `<div>Não consegui baixar tudo. Confira a internet e tente de novo.</div><button data-act="fecharprog">Entendi</button>`; }
 }
 
-/* ---- telas ---- */
-function passeioCardHTML() {
-  const n = S.passeio.length;
-  if (!n) return `<button class="pcard" data-act="passeio"><span class="pc-body"><span class="pc-t">Fotos do passeio</span><span class="pc-d">Quem tirou manda em alta qualidade. Quem não tirou salva tudo no celular de uma vez.</span></span><span class="pc-go">${ic("next", 18, 2.2)}</span></button>`;
-  const soon = Math.min(...S.passeio.map(diasRestantes));
-  const th = [...S.passeio].sort((a, b) => cmpShot(b, a)).slice(0, 3).map(m => `<span>${imgTag(m.thumb_path || m.path, "", 'loading="lazy" decoding="async"')}</span>`).join("");
-  return `<button class="pcard filled" data-act="passeio"><span class="pc-th">${th}</span><span class="pc-body"><span class="pc-t">Fotos do passeio</span><span class="pc-d">${plural(n, "foto", "fotos")} · a mais antiga some ${quando(soon)}</span></span><span class="pc-go">${ic("next", 18, 2.2)}</span></button>`;
-}
-function renderPasseio() {
-  const sel = UI.sel, dias = passeioDias(), total = S.passeio.length, y = panel.scrollTop;
-  const chk = '<span class="chk"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>';
-  const grupos = dias.map(({ day, list }) => {
-    const nome = dayTitle(day), quem = new Set(list.map(m => m.created_by));
-    const quemTxt = quem.size > 1 ? "Os dois enviaram" : quem.has(null) || quem.has(undefined) ? "" : `${esc(nameOf([...quem][0]))} enviou`;
-    const dmin = Math.min(...list.map(diasRestantes));
-    const meta = [nome ? esc(dayLabel(day)) : "", plural(list.length, "foto", "fotos"), quemTxt, `some ${quando(dmin)}`].filter(Boolean).join(" · ");
-    const marcadas = sel ? list.filter(m => sel.has(m.id)).length : 0;
-    const acao = sel ? `<button class="link-sm" data-pday="${day}">${marcadas === list.length ? "Desmarcar o dia" : "Marcar o dia"}</button>` : `<button class="link-sm" data-pday="${day}">Salvar o dia</button>`;
-    const cab = nome
-      ? `<button class="pday-t" data-dayname="${day}" aria-label="Mudar o nome do dia">${esc(nome)}${ic("edit", 14, 2)}</button>`
-      : `<h3>${esc(dayLabel(day))}</h3>`;
-    return `<section class="pday"><div class="pday-h"><div style="min-width:0">${cab}<div class="pday-m">${meta}</div>${nome ? "" : `<button class="link-sm" data-dayname="${day}" style="margin-top:2px">Dar um nome ao dia</button>`}</div>${acao}</div>
-      <div class="pgrid">${list.map(m => `<button class="tile ptile" data-pm="${m.id}" ${sel ? `aria-pressed="${sel.has(m.id)}"` : ""} aria-label="Foto de ${esc(dayLabel(day))}">${imgTag(m.thumb_path || m.path, "", 'loading="lazy" decoding="async"')}${sel ? chk : ""}</button>`).join("")}</div></section>`;
-  }).join("");
-  const vazio = `<div class="empty-state"><h3>Nenhuma foto de passeio</h3><p>Quem tirou as fotos manda aqui. A outra pessoa recebe um aviso e salva tudo no celular de uma vez.</p><button class="btn small" data-act="p-enviar">Mandar fotos</button></div>`;
-  const barra = total ? (sel
-    ? `<div class="bar-actions"><button class="pbtn" data-act="p-todas">Marcar todas</button><button class="pbtn" data-act="p-cancelar">Cancelar</button></div><p class="sub-title" style="margin-top:8px">Toque nas fotos de que mais gostaram.</p>`
-    : `<div class="bar-actions"><button class="pbtn red" data-act="p-salvar-todas">Salvar todas no celular</button><button class="pbtn" data-act="p-escolher">Escolher preferidas</button></div>`) : "";
-  const n = sel ? sel.size : 0;
-  const selbar = sel ? `<div class="selbar"><span>${n ? plural(n, "escolhida", "escolhidas") : "Nenhuma escolhida"}</span><button class="pbtn red" data-act="p-feed" ${n ? "" : "disabled"}>Pôr no feed</button><button class="pbtn" data-act="p-salvar-sel" ${n ? "" : "disabled"}>Salvar</button><button class="pbtn dng" data-act="p-apagar" ${n ? "" : "disabled"}>Apagar</button></div>` : "";
-  panel.innerHTML = `<div class="appbar"><button class="back" data-act="fecharpanel" aria-label="Voltar">${ic("back", 22)}Fotos</button><span class="acts"><button data-act="p-enviar" aria-label="Mandar fotos do passeio" style="display:flex;gap:6px;align-items:center;color:var(--red);font-weight:700;font-size:14.5px">${ic("upload", 20, 2.2)}Mandar</button></span></div>
-    <h1 class="big-title">Fotos do passeio</h1>
-    <p class="sub-title">${total ? `${plural(total, "foto", "fotos")}. ` : ""}Somem ${PASSEIO_DIAS} dias depois do envio. As que vão para o feed ficam para sempre.</p>
-    ${barra}${total ? grupos : vazio}<div style="height:${sel ? 96 : 30}px"></div>${selbar}`;
-  panel.scrollTop = y; $("main").scrollLeft = 0;
-  hydrate();
-}
 function openDayName(day) {
   const m = { name: dayTitle(day) };
   openSheet({
@@ -1773,51 +1860,90 @@ function openDayName(day) {
 }
 const chunks = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 async function porNoFeed(ids) {
+  const alvo = ids.map(findMedia).filter(x => x && !x.in_feed).map(x => x.id);
+  if (!alvo.length) { UI.sel = null; refreshViews(); toast("Já estão no feed."); return; }
   const rows = [];
-  for (const c of chunks(ids, 50)) rows.push(...await q(sb.from("media").update({ in_feed: true }).in("id", c).select()));
+  for (const c of chunks(alvo, 50)) rows.push(...await q(sb.from("media").update({ in_feed: true }).in("id", c).select()));
   rows.forEach(placeRow);
   UI.sel = null; refreshViews();
-  toast(rows.length === 1 ? "Foi para o feed." : `${rows.length} fotos no feed.`);
+  toast(rows.length === 1 ? "Foi para o feed. Lá não some." : `${rows.length} itens no feed. Lá não somem.`);
 }
 function apagarFotos(ids) {
   const rows = ids.map(findMedia).filter(Boolean);
-  askConfirm(rows.length === 1 ? "Apagar esta foto?" : `Apagar ${rows.length} fotos?`, "Elas somem para os dois e não dá para desfazer.", "Apagar", async () => {
+  askConfirm(rows.length === 1 ? "Apagar este item?" : `Apagar ${rows.length} itens?`, "Somem para os dois e não dá para desfazer.", "Apagar", async () => {
     for (const c of chunks(rows.map(r => r.id), 50)) await q(sb.from("media").delete().in("id", c));
     const paths = rows.flatMap(r => [r.path, r.thumb_path]).filter(Boolean);
     for (const c of chunks(paths, 100)) sb.storage.from("media").remove(c).catch(() => { });
     const gone = new Set(rows.map(r => r.id));
-    S.media = S.media.filter(x => !gone.has(x.id)); S.passeio = S.passeio.filter(x => !gone.has(x.id));
+    S.media = S.media.filter(x => !gone.has(x.id));
     UI.sel = null; closeSheet(); if (UI.viewer && gone.has(UI.viewer)) closeViewer(); refreshViews(); toast("Apagado.");
   });
 }
-const marcarPasseio = (id) => { if (!UI.sel) return; UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); renderPanel(); };
 
-/* ============ ações: viagens ============ */
-function openNewTrip() {
-  const m = { name: "", start: "", end: "", err: "" };
+/* ============ álbuns (a tabela de viagens vira os álbuns: nome e datas opcionais) ============ */
+function openAlbumForm(t, o = {}) {
+  const m = { name: t ? t.name : "", start: t && t.start_date || "", end: t && t.end_date || "", err: "" };
   openSheet({
-    model: m,
-    view: () => `<h3>Nova viagem</h3><p class="hint">Depois é só juntar as fotos nela.</p>${m.err ? hint(m.err) : ""}
+    model: m, focus: !t,
+    view: () => `<h3>${t ? "Editar álbum" : "Novo álbum"}</h3><p class="hint">O que estiver num álbum nunca some. As datas são opcionais.</p>${m.err ? hint(m.err) : ""}
       <form novalidate>
-      <label class="field"><span>Nome da viagem</span><input data-m="name" maxlength="80" value="${esc(m.name)}" autocomplete="off" placeholder="Ex.: Paraty"></label>
-      <label class="field"><span>Ida</span><input type="date" data-m="start" value="${esc(m.start)}"></label>
-      <label class="field"><span>Volta</span><input type="date" data-m="end" value="${esc(m.end)}"></label>
-      <button class="btn" type="submit">Criar viagem</button></form>`,
+      <label class="field"><span>Nome do álbum</span><input data-m="name" maxlength="80" value="${esc(m.name)}" autocomplete="off" placeholder="Ex.: Paraty"></label>
+      <label class="field"><span>Começo (opcional)</span><input type="date" data-m="start" value="${esc(m.start)}"></label>
+      <label class="field"><span>Fim (opcional)</span><input type="date" data-m="end" value="${esc(m.end)}"></label>
+      <button class="btn" type="submit">${t ? "Salvar" : "Criar álbum"}</button>${o.push ? '<button type="button" class="btn ghost" data-s="back">Voltar</button>' : ""}</form>`,
     on: {
+      back: () => sheetBack(),
       submit: async () => {
-        if (!m.name.trim()) { m.err = "Dê um nome para a viagem."; drawSheet(); return; }
-        if (m.start && m.end && m.end < m.start) { m.err = "A volta precisa ser depois da ida."; drawSheet(); return; }
-        const t = await q(sb.from("trips").insert({ couple_id: S.couple.id, name: m.name.trim(), start_date: m.start || null, end_date: m.end || null }).select().single());
-        S.trips.unshift(t); closeSheet(); render(true); toast("Viagem criada.");
-        openPanel("trip", t.id);
+        if (!m.name.trim()) { m.err = "Dê um nome para o álbum."; drawSheet(); return; }
+        if (m.start && m.end && m.end < m.start) { m.err = "O fim precisa ser depois do começo."; drawSheet(); return; }
+        const dados = { name: m.name.trim(), start_date: m.start || null, end_date: m.end || null };
+        if (t) {
+          const r = await q(sb.from("trips").update(dados).eq("id", t.id).select().single());
+          Object.assign(t, r); closeSheet(); refreshViews(); toast("Álbum atualizado.");
+        } else {
+          const r = await q(sb.from("trips").insert({ couple_id: S.couple.id, ...dados }).select().single());
+          S.trips.unshift(r); closeSheet(); refreshViews();
+          if (o.onCreated) await o.onCreated(r); else { toast("Álbum criado."); openPanel("trip", r.id); }
+        }
       }
     }
-  });
+  }, !!o.push);
 }
-async function addToTrip(ids, tripId) {
-  const rows = await q(sb.from("media").update({ trip_id: tripId }).in("id", ids).select());
-  rows.forEach(r => { const i = S.media.findIndex(x => x.id === r.id); if (i >= 0) S.media[i] = r; });
-  refreshViews();
+async function moverParaAlbum(ids, tripId) {
+  const rows = [];
+  for (const c of chunks(ids, 50)) rows.push(...await q(sb.from("media").update({ trip_id: tripId }).in("id", c).select()));
+  rows.forEach(placeRow);
+  UI.sel = null; refreshViews();
+  const t = S.trips.find(x => x.id === tripId);
+  toast(`${contaItens(rows)} no álbum${t ? " " + t.name : ""}. Lá não somem.`);
+}
+async function tirarDoAlbum(ids) {
+  const alvo = ids.map(findMedia).filter(x => x && x.trip_id).map(x => x.id);
+  if (!alvo.length) { UI.sel = null; refreshViews(); toast("Isso não está em nenhum álbum."); return; }
+  const rows = [];
+  for (const c of chunks(alvo, 50)) rows.push(...await q(sb.from("media").update({ trip_id: null }).in("id", c).select()));
+  rows.forEach(placeRow);
+  UI.sel = null; refreshViews();
+  const volta = rows.filter(r => r.expires_at).length;
+  toast(volta ? `Voltou para o Compartilhamento, com ${COMPART_DIAS} dias.` : "Saiu do álbum. Continua no feed.");
+}
+/* escolher o álbum (ou criar um) para um ou vários itens */
+function openAlbumPicker(ids) {
+  const rows = ids.map(findMedia).filter(Boolean); if (!rows.length) return;
+  const algum = rows.some(r => r.trip_id), aqui = rows.length === 1 ? rows[0].trip_id : null;
+  const trips = () => [...S.trips].sort((a, b) => String(b.start_date || b.created_at).localeCompare(String(a.start_date || a.created_at)));
+  openSheet({
+    focus: false,
+    view: () => `<h3>Mover para álbum</h3><p class="hint">${rows.length === 1 ? "Em álbum, a foto nunca some. Cada uma fica num álbum só." : `${contaItens(rows)} vão para o mesmo álbum e nunca somem.`}</p>
+      <div class="lopts">${trips().map(t => `<button class="lopt" data-s="alb" data-id="${t.id}"><span>${esc(t.name)}</span><em>${t.id === aqui ? "está aqui" : plural(tripMedia(t.id).length, "item", "itens")}</em></button>`).join("")}<button class="lopt" data-s="novo"><span>Novo álbum</span><em>${ic("plus", 18, 2.2)}</em></button></div>
+      ${algum ? '<button class="btn ghost" data-s="tirar">Tirar do álbum</button>' : ""}<button class="btn ghost" data-s="no">Cancelar</button>`,
+    on: {
+      alb: async t => { const id = t.dataset.id; if (rows.every(r => r.trip_id === id)) { closeSheet(); toast("Já está neste álbum."); return; } await moverParaAlbum(ids, id); closeSheet(); },
+      novo: () => openAlbumForm(null, { push: true, onCreated: async tr => { await moverParaAlbum(ids, tr.id); } }),
+      tirar: async () => { await tirarDoAlbum(ids); closeSheet(); },
+      no: () => closeSheet()
+    }
+  });
 }
 function tripUpload() {
   const t = UI.panel && UI.panel.type === "trip" ? UI.panel.id : null; if (!t) return;
@@ -1826,37 +1952,51 @@ function tripUpload() {
 function tripPick() {
   const tid = UI.panel && UI.panel.id; if (!tid) return;
   openPicker({
-    title: "Juntar à viagem", hint: "Escolha as fotos e vídeos que fazem parte dela.", multi: true, okLabel: "Adicionar à viagem",
-    exclude: x => x.trip_id === tid, emptyText: "Tudo o que foi enviado já está nesta viagem.",
-    onDone: async ids => { await addToTrip(ids, tid); closeSheet(); toast("Adicionado à viagem."); },
+    title: "Juntar ao álbum", hint: "Escolha as fotos e vídeos que ainda não estão em nenhum álbum.", multi: true, okLabel: "Adicionar ao álbum",
+    exclude: x => !!x.trip_id, emptyText: "Tudo o que foi enviado já está em álbuns.",
+    onDone: async ids => { await moverParaAlbum(ids, tid); closeSheet(); },
     onUpload: async files => { closeSheet(); await uploadFiles(files, { trip_id: tid }); }
   });
 }
 function deleteTrip() {
   const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (!t) return;
-  askConfirm(`Apagar a viagem ${t.name}?`, "As fotos continuam guardadas, só saem da viagem.", "Apagar viagem", async () => {
+  const itens = tripMedia(t.id), noFeed = itens.filter(m => m.in_feed).length, voltam = itens.length - noFeed;
+  const txt = !itens.length ? "O álbum está vazio." : [
+    voltam ? `${contaItens(itens.filter(m => !m.in_feed))} voltam para o Compartilhamento, com ${COMPART_DIAS} dias novos para vocês guardarem de novo. Depois disso são apagados.` : "",
+    noFeed ? `${noFeed === 1 ? "1 item está" : `${noFeed} itens estão`} no feed e continua${noFeed === 1 ? "" : "m"} lá.` : ""
+  ].filter(Boolean).join(" ");
+  askConfirm(`Apagar o álbum ${t.name}?`, txt, "Apagar álbum", async () => {
+    const ids = itens.map(m => m.id);
     await q(sb.from("trips").delete().eq("id", t.id));
-    S.trips = S.trips.filter(x => x.id !== t.id); S.media.forEach(m => { if (m.trip_id === t.id) m.trip_id = null; });
-    closeSheet(); closePanel(); refreshViews(); toast("Viagem apagada.");
+    S.trips = S.trips.filter(x => x.id !== t.id);
+    /* o banco devolveu as fotos ao Compartilhamento com 7 dias novos: busca as linhas de novo para ter o prazo certo */
+    try { for (const c of chunks(ids, 50)) (await q(sb.from("media").select("*").in("id", c))).forEach(placeRow); }
+    catch (e) { S.media.forEach(m => { if (m.trip_id === t.id) m.trip_id = null; }); }
+    closeSheet(); closePanel(); refreshViews(); toast("Álbum apagado.");
   });
 }
 
-/* ============ ações: subir ============ */
-function startUpload() {
+/* ============ ações: subir (vai para o Compartilhamento) ============ */
+function pedirEnvio() {
   pickFiles(ACCEPT_ALL, true, files => {
-    const m = { place: "", trip: "" };
+    const ok = []; let fora = 0;
+    for (const f of files) {
+      const t = fileType(f);
+      if (t.startsWith("video/") ? (VIDEO_EXT[t] && f.size <= 50 * 1024 * 1024) : (t === "image/gif" ? f.size <= 50 * 1024 * 1024 : IMG_OK.includes(t))) ok.push(f); else fora++;
+    }
+    if (!ok.length) { toast("Esses arquivos não são aceitos. Use foto (JPG, PNG, WebP, HEIC) ou vídeo (MP4, MOV, WebM) de até 50 MB."); return; }
+    const p = partner();
     openSheet({
-      model: m, focus: false,
-      view: () => `<h3>${files.length === 1 ? "Enviar 1 arquivo" : `Enviar ${files.length} arquivos`}</h3><p class="hint">Fotos ficam com no máximo 2000 px de largura. Vídeos podem ter até 50 MB.</p>
-        <form novalidate>
-        <label class="field"><span>Lugar (opcional)</span><input data-m="place" maxlength="120" value="${esc(m.place)}" autocomplete="off" placeholder="Ex.: Belo Horizonte, MG"></label>
-        <label class="field"><span>Viagem (opcional)</span><select data-m="trip"><option value="">Nenhuma</option>${S.trips.map(t => `<option value="${t.id}" ${t.id === m.trip ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
-        <button class="btn" type="submit">Enviar</button></form>`,
-      on: { submit: async () => { closeSheet(); await uploadFiles(files, { place: m.place.trim(), trip_id: m.trip || null }); } }
+      focus: false,
+      view: () => `<h3>${ok.length === 1 ? "Mandar 1 arquivo" : `Mandar ${ok.length} arquivos`}</h3>
+        <p class="hint">Vão para o Compartilhamento em alta qualidade e somem ${COMPART_DIAS} dias depois do envio, menos o que vocês guardarem num álbum ou no feed.${p ? ` ${esc(p.display_name || "Seu par")} recebe um aviso quando terminar.` : ""}</p>
+        ${fora ? `<p class="hint">${plural(fora, "arquivo ficou de fora", "arquivos ficaram de fora")} (formato não aceito ou vídeo acima de 50 MB).</p>` : ""}
+        <p class="hint">Deixe o Us aberto até acabar.</p>
+        <button class="btn" data-s="go">Enviar</button><button class="btn ghost" data-s="no">Cancelar</button>`,
+      on: { go: () => { closeSheet(); iniciarEnvio(ok); }, no: () => closeSheet() }
     });
   });
 }
-
 /* ============ ações: listas ============ */
 async function touchList(id) {
   const now = new Date().toISOString();
@@ -2453,10 +2593,10 @@ function copyCode() {
 }
 
 /* ============ eventos da tela ============ */
-function refreshViews() { render(true); if (UI.panel) renderPanel(); if (UI.viewer) renderViewer(); }
+function refreshViews() { render(true); if (UI.panel) renderPanel(); if (UI.viewer) renderViewer(); if (UI.feedList) renderFeedList(); }
 $("tabbar").addEventListener("click", e => {
   const b = e.target.closest(".tab"); if (!b) return;
-  closePanel(); closeViewer();
+  closePanel(); closeViewer(); closeFeedList(); UI.sel = null;
   if (b.dataset.tab === UI.tab && UI.tab === "listas") UI.openList = null;
   UI.tab = b.dataset.tab; render();
   view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter");
@@ -2466,18 +2606,17 @@ $("main").addEventListener("click", e => {
   const t = e.target.closest("[data-media],[data-act],[data-seg],[data-list],[data-check],[data-delitem],[data-day],[data-mon],[data-trip],[data-place],[data-delev],[data-ev],[data-sug],[data-rate],[data-delsec],[data-pm],[data-dayname],[data-pday],[data-tarefa]");
   if (!t) return;
   const d = t.dataset;
-  if (d.media) return openViewer(d.media, !!t.closest(".grid.rev"));
-  if (d.pm) return UI.sel ? marcarPasseio(d.pm) : openViewer(d.pm);
+  if (d.media) return openFeedList(d.media);
+  if (d.pm) return UI.sel ? toggleSel(d.pm) : openViewer(d.pm, ctxIds());
   if (d.dayname) return openDayName(d.dayname);
   if (d.pday) {
-    const lista = S.passeio.filter(m => m.taken_at === d.pday);
+    const lista = compart().filter(m => m.taken_at === d.pday);
     if (!UI.sel) return salvarFotos(lista);
     const todas = lista.every(m => UI.sel.has(m.id));
-    lista.forEach(m => todas ? UI.sel.delete(m.id) : UI.sel.add(m.id)); return renderPanel();
+    lista.forEach(m => todas ? UI.sel.delete(m.id) : UI.sel.add(m.id)); return selRender();
   }
-  if (d.seg) { UI.seg = d.seg; return render(true); }
+  if (d.seg) { UI.seg = d.seg; UI.sel = null; return render(); }
   if (d.trip) return openPanel("trip", d.trip);
-  if (d.place) return openPanel("place", d.place);
   if (d.list) { UI.openList = d.list; return render(); }
   if (d.tarefa) return openTarefa(d.tarefa);
   if (d.check) return toggleItem(d.check);
@@ -2494,23 +2633,22 @@ $("main").addEventListener("click", e => {
     return render(true);
   }
   const A = {
-    editar: openProfile, novo: openNewPost, capa: () => openCoverPicker(false), copiar: copyCode, subir: startUpload,
-    novaviagem: openNewTrip, "trip-upload": tripUpload, "trip-pick": tripPick, "trip-del": deleteTrip,
-    fecharpanel: () => closePanel(), fecharviewer: () => closeViewer(),
-    "v-feed": async () => {
-      const x = findMedia(UI.viewer); if (!x) return;
-      try { const r = await q(sb.from("media").update({ in_feed: !x.in_feed }).eq("id", x.id).select().single()); placeRow(r); refreshViews(); toast(r.in_feed ? "Foi para o feed." : "Saiu do feed."); }
-      catch (err) { toast(friendly(err)); }
-    },
-    "v-edit": openEditMedia, "v-del": deleteMedia,
+    editar: openProfile, novo: openNewPost, capa: () => openCoverPicker(false), copiar: copyCode, subir: pedirEnvio,
+    novoalbum: () => openAlbumForm(null), "alb-edit": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openAlbumForm(t); }, "trip-upload": tripUpload, "trip-pick": tripPick, "trip-del": deleteTrip,
+    fecharpanel: () => closePanel(), fecharviewer: () => closeViewer(), fecharfeed: () => closeFeedList(),
+    "v-prev": () => navViewer(-1), "v-next": () => navViewer(1),
+    "f-unfeed": () => toggleFeed(d.id), "f-edit": () => openEditMedia(d.id), "f-del": () => deleteMedia(d.id),
+    "v-feed": () => toggleFeed(UI.viewer), "v-album": () => UI.viewer && openAlbumPicker([UI.viewer]),
+    "v-edit": () => openEditMedia(), "v-del": () => deleteMedia(),
     "v-save": () => { const x = findMedia(UI.viewer); if (x) salvarFotos([x]); },
-    passeio: () => openPanel("passeio"), "p-enviar": pedirEnvioPasseio,
-    "p-salvar-todas": () => salvarFotos(S.passeio),
-    "p-escolher": () => { UI.sel = new Set(); renderPanel(); }, "p-cancelar": () => { UI.sel = null; renderPanel(); },
-    "p-todas": () => { UI.sel = UI.sel.size === S.passeio.length ? new Set() : new Set(S.passeio.map(m => m.id)); renderPanel(); },
-    "p-feed": () => UI.sel && UI.sel.size && porNoFeed([...UI.sel]).catch(err => toast(friendly(err))),
-    "p-salvar-sel": () => UI.sel && UI.sel.size && salvarFotos([...UI.sel].map(findMedia).filter(Boolean)),
-    "p-apagar": () => UI.sel && UI.sel.size && apagarFotos([...UI.sel]),
+    "p-salvar-todas": () => salvarFotos(compart()),
+    "s-escolher": () => { UI.sel = new Set(); selRender(); }, "s-cancelar": () => { UI.sel = null; selRender(); },
+    "s-todas": () => { const ids = ctxIds(); UI.sel = UI.sel.size === ids.length ? new Set() : new Set(ids); selRender(); },
+    "s-album": () => UI.sel && UI.sel.size && openAlbumPicker([...UI.sel]),
+    "s-salvar": () => UI.sel && UI.sel.size && salvarFotos(selRows()),
+    "s-feed": () => UI.sel && UI.sel.size && porNoFeed([...UI.sel]).catch(err => toast(friendly(err))),
+    "s-tirar": () => UI.sel && UI.sel.size && tirarDoAlbum([...UI.sel]).catch(err => toast(friendly(err))),
+    "s-apagar": () => UI.sel && UI.sel.size && apagarFotos([...UI.sel]),
     novatarefa: () => openTarefa(null), vertarefas: () => { if (tasksList()) { UI.tab = "tarefas"; render(); } },
     feitas: () => { UI.tarefasFeitas = !UI.tarefasFeitas; render(true); },
     novalista: openNewList, novasecao: newSection, darnota: toggleRated, organizar, voltarlista: () => { UI.openList = null; render(); }, fixar: togglePin, apagarlista: deleteList, copiarlista: copyList,
@@ -2661,7 +2799,7 @@ async function init() {
   if (/type=recovery/.test(h)) UI.recovery = true;
   else if (/^#cal\b/.test(h)) { UI.tab = "cal"; history.replaceState(null, "", location.pathname); }
   else if (/^#tarefa=/.test(h)) { const mt = /^#tarefa=([0-9a-f-]{36})(?:&m=(\w+))?/i.exec(h); if (mt) UI.abrirTarefa = { id: mt[1], modo: mt[2] || "ver" }; history.replaceState(null, "", location.pathname); }
-  else if (/^#fotos\b/.test(h)) { UI.tab = "fotos"; UI.abrirPasseio = true; history.replaceState(null, "", location.pathname); }
+  else if (/^#fotos\b/.test(h)) { UI.tab = "fotos"; UI.seg = "comp"; UI.abrirPasseio = true; history.replaceState(null, "", location.pathname); }
   let hashErr = "";
   if (/error_code=otp_expired|error=access_denied/.test(h)) { hashErr = "O link venceu ou já foi usado. Peça um novo em Esqueci a senha."; history.replaceState(null, "", location.pathname); }
   sb.auth.onAuthStateChange((ev, session) => {
@@ -2693,9 +2831,9 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
   if (e.data && e.data.tipo === "abrir-calendario" && S.couple) { closePanel(); closeViewer(); closeSheet(); UI.tab = "cal"; render(); }
   if (e.data && e.data.tipo === "abrir-tarefa" && S.couple) abrirTarefaDoAviso(e.data.id, e.data.modo);
-  if (e.data && e.data.tipo === "abrir-fotos" && S.couple) { closePanel(); closeViewer(); closeSheet(); UI.tab = "fotos"; render(); openPanel("passeio"); }
+  if (e.data && e.data.tipo === "abrir-fotos" && S.couple) { closePanel(); closeViewer(); closeFeedList(); closeSheet(); UI.tab = "fotos"; UI.seg = "comp"; UI.sel = null; render(); }
 });
-if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__usFotos = { S, UI, urlCache, readExifDate, injectExif, prepararFoto, passeioDias, render, openPanel, closeSheet, salvarFotos, exifDateFromString, iniciarEnvio, setSb: x => { sb = x; }, envio: () => ENVIO,
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__usFotos = { S, UI, urlCache, readExifDate, injectExif, prepararFoto, compartDias, compart, venceTag, openFeedList, openViewer, navViewer, toggleSel, selRender, render, openPanel, closeSheet, salvarFotos, exifDateFromString, iniciarEnvio, setSb: x => { sb = x; }, envio: () => ENVIO,
   entrar: () => { gate.hidden = true; app.hidden = false; render(); } };
 init();
 })();
