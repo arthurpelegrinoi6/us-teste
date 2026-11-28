@@ -70,6 +70,7 @@ function relDay(iso) {
 }
 
 const IC = {
+  agenda: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 14.5h2M13.5 14.5h2"/>',
   back: '<path d="m15 5-7 7 7 7"/>', next: '<path d="m9 5 7 7-7 7"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>', trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3Z"/><path d="M12 15v6"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
@@ -1276,7 +1277,7 @@ function calHTML() {
     ${later.length ? `<div class="dl-h">Depois</div>${later.map(e => evRow(e, true)).join("")}` : ""}
   </div>
   ${card}
-  <button class="gcal-open" data-act="google">${ic("link", 16, 2.2)}<span>Ver no Google Agenda</span>${ic("next", 14, 2.4)}</button>
+  ${gcalHTML()}
   <div style="height:20px"></div>`;
 }
 
@@ -1291,7 +1292,7 @@ function openSheet(def, push) {
   const f = sheetEl.querySelector("input:not([type=hidden]),textarea");
   if (f && def.focus !== false) setTimeout(() => f.focus({ preventScroll: true }), 380);
 }
-function closeSheet() { SH = null; SHSTACK = []; sheetEl.classList.remove("on"); scrimEl.classList.remove("on"); const sh = $("shell"); if (sh) { sh.scrollTop = 0; sh.scrollLeft = 0; } }
+function closeSheet() { const gd = GC.dirty; GC.dirty = false; if (gd) setTimeout(() => { if (UI.tab === "cal" && S.couple) { gcLoad(); render(true); } }, 0); SH = null; SHSTACK = []; sheetEl.classList.remove("on"); scrimEl.classList.remove("on"); const sh = $("shell"); if (sh) { sh.scrollTop = 0; sh.scrollLeft = 0; } }
 function sheetBack() { const p = SHSTACK.pop(); if (p) { SH = p; drawSheet(); } else closeSheet(); }
 scrimEl.addEventListener("click", closeSheet);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && SH) closeSheet(); });
@@ -2587,6 +2588,69 @@ async function feedToken(rotate) {
   if (typeof t !== "string" || t.length < 32) throw new Error("feed");
   return t;
 }
+
+/* ---- cartão "Leve a agenda do Us para o Google": cartão -> esperando -> conectado ----
+   Sinal real: a Edge Function agenda-ics grava google_seen_at quando o Google lê o link. */
+const GC = { token: null, seen: null, at: 0, busy: false, dirty: false };
+const GC_ESPERA = 24 * 3600e3;
+const gcKey = () => "us.gcal.tocou:" + ((S.user && S.user.id) || "");
+const gcTocou = () => { try { return Number(localStorage.getItem(gcKey())) || 0; } catch (e) { return 0; } };
+const gcSetTocou = v => { try { v ? localStorage.setItem(gcKey(), String(v)) : localStorage.removeItem(gcKey()); } catch (e) { } };
+const gcUrlGoogle = t => "https://calendar.google.com/calendar/r?cid=" + encodeURIComponent(FEED_URL(t).replace(/^https:/, "webcal:"));
+function gcState() {
+  if (GC.seen) return "ok";
+  const t = gcTocou();
+  if (t && Date.now() - t < GC_ESPERA) return "wait";
+  return t ? "retry" : "card";
+}
+/* lê a própria linha; se ainda não existe, cria o link (rpc) sem travar a tela */
+async function gcLoad() {
+  if (GC.busy || !S.user) return;
+  GC.busy = true;
+  const antes = gcState() + "|" + GC.token;
+  try {
+    let r = await sb.from("calendar_feeds").select("token,google_seen_at").maybeSingle();
+    if (r.error) r = await sb.from("calendar_feeds").select("token").maybeSingle();   /* 016 ainda não aplicado: sem o sinal, fica no cartão/espera */
+    if (!r.error && r.data) { GC.token = r.data.token; GC.seen = r.data.google_seen_at || null; }
+    else if (!r.error) { try { GC.token = await feedToken(false); GC.seen = null; } catch (e) { } }
+    if (GC.seen && gcTocou()) gcSetTocou(0);
+  } catch (e) { /* sem rede: fica como está */ }
+  GC.busy = false; GC.at = Date.now();
+  if (antes !== gcState() + "|" + GC.token && UI.tab === "cal" && !SH && S.couple) render(true);
+}
+function gcalHTML() {
+  if (Date.now() - GC.at > 15000 && !GC.busy) setTimeout(gcLoad, 0);
+  const st = gcState();
+  if (st === "ok") return `<button class="gcal-ok" data-act="google"><i class="gc-check" aria-hidden="true">${ic("check", 13, 3.2)}</i><span>Conectado com o Google Agenda</span>${ic("next", 14, 2.4)}</button>`;
+  const mais = `<button class="gc-more" data-act="google">Mais opções</button>`;
+  if (st === "wait") return `<section class="gcal-card wait" aria-live="polite"><span class="gc-ic">${ic("agenda", 26, 1.8)}</span>
+    <h3>Esperando o Google<span class="dots" aria-hidden="true">…</span></h3>
+    <p>Costuma levar alguns minutos. Quando o Google ler a agenda, este aviso muda sozinho.</p>${mais}</section>`;
+  const btn = GC.token
+    ? `<a class="btn gc-go" data-gc-go href="${esc(gcUrlGoogle(GC.token))}" target="_blank" rel="noopener noreferrer">Adicionar ao Google Agenda</a>`
+    : `<button class="btn gc-go" data-act="gcgo">Adicionar ao Google Agenda</button>`;
+  return `<section class="gcal-card"><span class="gc-ic">${ic("agenda", 26, 1.8)}</span>
+    <h3>Leve a agenda do Us para o Google</h3>
+    <p>${st === "retry" ? "Não apareceu? Tente de novo." : "Veja os compromissos de vocês no Google Agenda, junto com os seus."}</p>${btn}${mais}</section>`;
+}
+/* toque no botão (do cartão ou do painel): guarda quando foi, para mostrar "Esperando" */
+document.addEventListener("click", e => {
+  if (!e.target.closest("[data-gc-go]")) return;
+  gcSetTocou(Date.now()); GC.dirty = true;
+  if (!SH) setTimeout(() => { if (UI.tab === "cal") render(true); }, 400);
+}, true);
+async function gcGoSemLink() {   /* link ainda não pronto: gera e abre */
+  const w = window.open("", "_blank");
+  try {
+    GC.token = await feedToken(false);
+    gcSetTocou(Date.now());
+    const u = gcUrlGoogle(GC.token);
+    if (w) w.location.href = u; else location.href = u;
+    render(true);
+  } catch (e) { if (w) w.close(); toast("Não consegui criar o link agora. Tente de novo."); }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && UI.tab === "cal" && S.couple) gcLoad(); });
+setInterval(() => { if (document.visibilityState === "visible" && UI.tab === "cal" && !SH && gcState() === "wait") gcLoad(); }, 30000);
 function openGoogleAgenda(urlPronta) {
   const m = { st: "load", url: "", msg: "" };
   const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
@@ -2603,7 +2667,7 @@ function openGoogleAgenda(urlPronta) {
       if (m.st === "err") return `<h3>Agenda no Google</h3>${hint(m.msg)}<button class="btn" data-s="retry">Tentar de novo</button><button class="btn ghost" data-s="fechar">Fechar</button>`;
       return `<h3>Agenda no Google</h3>
       <p class="hint">Os compromissos e as datas de vocês aparecem no seu Google Agenda, por um link só seu. A cópia vai do Us para o Google. O que você mudar lá não volta para cá.</p>
-      <a class="btn" href="${esc("https://calendar.google.com/calendar/r?cid=" + encodeURIComponent(m.url.replace(/^https:/, "webcal:")))}" target="_blank" rel="noopener noreferrer">Adicionar ao Google Agenda</a>
+      <a class="btn" data-gc-go href="${esc("https://calendar.google.com/calendar/r?cid=" + encodeURIComponent(m.url.replace(/^https:/, "webcal:")))}" target="_blank" rel="noopener noreferrer">Adicionar ao Google Agenda</a>
       <p class="hint">O Google abre e pergunta se quer adicionar a agenda. Confirme e pronto: ela aparece no computador e no celular.</p>
       ${apple ? `<a class="btn ghost" href="${esc(m.url.replace(/^https:/, "webcal:"))}">Adicionar ao Calendário do iPhone</a>` : ""}
       <details class="gmanual"><summary>Não abriu? Faça pelo link</summary>
@@ -2626,6 +2690,7 @@ function openGoogleAgenda(urlPronta) {
       fechar: () => closeSheet(),
       trocar: () => askConfirm("Trocar o link?", "O link de agora para de atualizar. O que já está no Google continua lá até você remover a agenda antiga. Para continuar recebendo, adicione o link novo.", "Trocar link", async () => {
         const novo = await feedToken(true);
+        GC.token = novo; GC.seen = null; gcSetTocou(0);
         openGoogleAgenda(FEED_URL(novo)); toast("Link novo criado.");
       })
     }
@@ -2771,7 +2836,7 @@ $("main").addEventListener("click", e => {
     feitas: () => { UI.tarefasFeitas = !UI.tarefasFeitas; render(true); },
     novalista: openNewList, novasecao: newSection, darnota: toggleRated, organizar, voltarlista: () => { UI.openList = null; render(); }, fixar: togglePin, apagarlista: deleteList, copiarlista: copyList,
     hoje: () => { const n = todayDate(); UI.calY = n.getFullYear(); UI.calM = n.getMonth(); UI.selDay = ymd(n); render(true); },
-    evento: () => openEventForm(), calendarios: openCalendarios, google: () => openGoogleAgenda()
+    evento: () => openEventForm(), calendarios: openCalendarios, google: () => openGoogleAgenda(), gcgo: gcGoSemLink
   }[d.act];
   if (A) A();
 });
