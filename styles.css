@@ -621,4 +621,3 @@ a.song-line:active .go{opacity:.7}
 
 /* nada vaza para os lados: o app não rola na horizontal nem por código (overflow:clip não é rolável) */
 .shell,.main{overflow:hidden;overflow:clip}
-.tab[aria-current="page"] .tab-ic-ph{fill:#fff}
