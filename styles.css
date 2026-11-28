@@ -628,3 +628,6 @@ a.song-line:active .go{opacity:.7}
 .appbtn:active{opacity:.7}
 .ptile[aria-pressed]{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .ptile img,.ptile video{-webkit-user-drag:none;user-select:none;pointer-events:none}
+.appbar .acts{flex-wrap:nowrap;align-items:center;gap:10px}
+.appbtn{white-space:nowrap}
+.appbar .acts .appbtn.sel{min-height:34px;padding:0 14px;margin-right:0}
