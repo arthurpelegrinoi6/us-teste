@@ -149,7 +149,9 @@ document.addEventListener("error", e => {
   const t = e.target;
   if (t && t.dataset && t.dataset.path && !t.dataset.retry) { t.dataset.retry = "1"; urlCache.delete(t.dataset.path); delete t.dataset.ok; hydrate(); }
 }, true);
-const imgTag = (path, alt = "", extra = "") => `<img data-path="${esc(path)}" alt="${esc(alt)}" ${extra}>`;
+/* se o link assinado deste arquivo já foi obtido, a tag nasce com o src pronto: redesenhar a tela não deixa a imagem em branco nem pede link de novo */
+const srcPre = (path, frag = "") => { const c = urlCache.get(path); return c && c.exp > Date.now() ? ` src="${esc(c.url + frag)}" data-ok="1"` : ""; };
+const imgTag = (path, alt = "", extra = "") => `<img data-path="${esc(path)}" alt="${esc(alt)}"${srcPre(path)} ${extra}>`;
 
 /* ============ carregar dados ============ */
 async function fetchAll(table, build) {
@@ -558,7 +560,7 @@ function stampTxt(m) {
 }
 function tile(m, extra = "", rev = false) {
   const media = m.kind === "video"
-    ? `<video data-path="${esc(m.path)}" data-thumb="1" preload="metadata" muted playsinline aria-hidden="true"></video><span class="vid">${PLAY}</span>`
+    ? `<video data-path="${esc(m.path)}" data-thumb="1"${srcPre(m.path, "#t=0.1")} preload="metadata" muted playsinline aria-hidden="true"></video><span class="vid">${PLAY}</span>`
     : imgTag(m.thumb_path || m.path, m.caption || m.place || "Foto");
   const label = `aria-label="${m.kind === "video" ? "Vídeo" : "Foto"}${m.caption ? ": " + esc(m.caption) : ""}"`;
   if (rev) return `<button class="tile print" data-media="${m.id}" ${label} ${extra}><span class="ph">${media}<span class="stamp" aria-hidden="true">${stampTxt(m)}</span></span></button>`;
@@ -635,7 +637,7 @@ const quandoH = h => h < 1 ? "em menos de 1 hora" : h <= 24 ? `em ${plural(Math.
 const CHK = '<span class="chk"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>';
 function thumbMedia(m) {
   return m.kind === "video"
-    ? `<video data-path="${esc(m.path)}" data-thumb="1" preload="metadata" muted playsinline aria-hidden="true"></video><span class="vid">${PLAY}</span>`
+    ? `<video data-path="${esc(m.path)}" data-thumb="1"${srcPre(m.path, "#t=0.1")} preload="metadata" muted playsinline aria-hidden="true"></video><span class="vid">${PLAY}</span>`
     : imgTag(m.thumb_path || m.path, "", 'loading="lazy" decoding="async"');
 }
 /* miniatura da grade (Compartilhamento e álbum): com marca de seleção e contagem regressiva */
@@ -726,7 +728,15 @@ function drawSelbar() {
 }
 const ctxIds = () => (UI.panel && UI.panel.type === "trip" ? tripMedia(UI.panel.id) : compartDias().flatMap(d => d.list)).map(m => m.id);
 const selRender = () => { if (UI.panel) renderPanel(); else render(true); };
-function toggleSel(id) { if (!UI.sel) return; UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); selRender(); }
+/* marcar/desmarcar NÃO redesenha a grade (nada de recriar <img>): só troca o estado das miniaturas, os rótulos do dia e a barra */
+function syncSel() {
+  const sel = UI.sel; if (!sel) return;
+  document.querySelectorAll(".ptile[data-pm]").forEach(el => { const on = String(sel.has(el.dataset.pm)); if (el.getAttribute("aria-pressed") !== on) el.setAttribute("aria-pressed", on); });
+  const porDia = new Map(); compart().forEach(m => { if (!porDia.has(m.taken_at)) porDia.set(m.taken_at, []); porDia.get(m.taken_at).push(m.id); });
+  document.querySelectorAll("#view [data-pday]").forEach(b => { const ids = porDia.get(b.dataset.pday) || []; b.textContent = ids.length && ids.every(i => sel.has(i)) ? "Desmarcar o dia" : "Marcar o dia"; });
+  drawSelbar();
+}
+function toggleSel(id) { if (!UI.sel) return; UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); syncSel(); }
 /* arrastar o dedo (ou o mouse) por cima das miniaturas marca várias, como no app Fotos do iPhone */
 let DS = null, SWALLOW = false;
 function dsApply(id) {
@@ -740,20 +750,22 @@ function dsAt(x, y) { const el = document.elementFromPoint(x, y), t = el && el.c
 function dsPath(x0, y0, x1, y1) {
   const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 24));
   for (let i = 1; i <= n; i++) dsAt(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n);
-  drawSelbar();
+  schedSelbar();
 }
+let selbarQ = false;
+function schedSelbar() { if (selbarQ) return; selbarQ = true; requestAnimationFrame(() => { selbarQ = false; drawSelbar(); }); }
 function dsLoop() {
   if (!DS || !DS.active) return;
   const r = DS.host.getBoundingClientRect(), sb = $("selbar"), top = r.top + 84, bot = (sb && !sb.hidden ? sb.getBoundingClientRect().top : r.bottom) - 60;   /* a faixa de rolar começa acima da barra de ações */
   let v = 0;
   if (DS.ly < top) v = -Math.min(1, (top - DS.ly) / 70) * 20; else if (DS.ly > bot) v = Math.min(1, (DS.ly - bot) / 70) * 20;
-  if (v) { DS.host.scrollTop += v; dsAt(DS.lx, DS.ly); drawSelbar(); }
+  if (v) { DS.host.scrollTop += v; dsAt(DS.lx, DS.ly); schedSelbar(); }
   DS.raf = requestAnimationFrame(dsLoop);
 }
 function dsEnd() {
   const d = DS; DS = null; if (!d) return;
   if (d.raf) cancelAnimationFrame(d.raf);
-  if (d.active) { SWALLOW = true; setTimeout(() => { SWALLOW = false; }, 120); selRender(); }
+  if (d.active) { SWALLOW = true; setTimeout(() => { SWALLOW = false; }, 120); syncSel(); }
 }
 [view, panel].forEach(host => host.addEventListener("pointerdown", e => {
   if (!UI.sel || (e.pointerType === "mouse" && e.button !== 0)) return;
@@ -2664,7 +2676,7 @@ $("main").addEventListener("click", e => {
     const lista = compart().filter(m => m.taken_at === d.pday);
     if (!UI.sel) return salvarFotos(lista);
     const todas = lista.every(m => UI.sel.has(m.id));
-    lista.forEach(m => todas ? UI.sel.delete(m.id) : UI.sel.add(m.id)); return selRender();
+    lista.forEach(m => todas ? UI.sel.delete(m.id) : UI.sel.add(m.id)); return syncSel();
   }
   if (d.seg) { UI.seg = d.seg; UI.sel = null; return render(); }
   if (d.trip) return openPanel("trip", d.trip);
@@ -2694,7 +2706,7 @@ $("main").addEventListener("click", e => {
     "v-save": () => { const x = findMedia(UI.viewer); if (x) salvarFotos([x]); },
     "p-salvar-todas": () => salvarFotos(compart()),
     "s-escolher": () => { UI.sel = new Set(); selRender(); }, "s-cancelar": () => { UI.sel = null; selRender(); },
-    "s-todas": () => { const ids = ctxIds(); UI.sel = UI.sel.size === ids.length ? new Set() : new Set(ids); selRender(); },
+    "s-todas": () => { const ids = ctxIds(); UI.sel = UI.sel.size === ids.length ? new Set() : new Set(ids); syncSel(); },
     "s-album": () => UI.sel && UI.sel.size && openAlbumPicker([...UI.sel]),
     "s-salvar": () => UI.sel && UI.sel.size && salvarFotos(selRows()),
     "s-feed": () => UI.sel && UI.sel.size && porNoFeed([...UI.sel]).catch(err => toast(friendly(err))),
