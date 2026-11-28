@@ -90,7 +90,7 @@ const PLAY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-h
 const S = { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], loaded: false, lastLoad: 0 };
 const t0 = todayDate();
 const UI = {
-  tab: "feed", seg: "comp", openList: null, panel: null, viewer: null, vlist: null, vdir: 0, feedList: false,
+  tab: "feed", seg: "albuns", openList: null, panel: null, viewer: null, vlist: null, vdir: 0, feedList: false,
   sel: null, calY: t0.getFullYear(), calM: t0.getMonth(), selDay: ymd(t0),
   authTab: "entrar", authEmail: "", recovery: false, onbMode: "criar"
 };
@@ -665,8 +665,8 @@ function compartBody() {
       <div class="pgrid">${list.map(m => selTile(m, sel)).join("")}</div></section>`;
   }).join("");
   const topo = sel
-    ? `<p class="cp-info">Toque nas fotos e vídeos que vocês querem guardar.</p>`
-    : `<p class="cp-info">Some ${COMPART_DIAS} dias depois do envio. O que ficar num álbum ou no feed nunca some.</p><div class="bar-actions"><button class="pbtn red" data-act="s-escolher">Selecionar</button><button class="pbtn" data-act="p-salvar-todas">Salvar tudo no celular</button></div>`;
+    ? `<p class="cp-info">Toque ou arraste o dedo sobre as fotos e vídeos para marcar os que vocês querem guardar.</p>`
+    : `<p class="cp-info">Some ${COMPART_DIAS} dias depois do envio. O que ficar num álbum ou no feed nunca some.</p><div class="bar-actions"><button class="pbtn" data-act="p-salvar-todas">Salvar tudo no celular</button></div>`;
   return `${topo}${grupos}<div style="height:${sel ? 130 : 16}px"></div>`;
 }
 function albunsBody() {
@@ -680,15 +680,15 @@ function albunsBody() {
     + (trips.length ? "" : `<p class="none" style="padding:0 16px">Álbum é onde ficam as fotos e vídeos que vocês querem guardar para sempre. Crie um e jogue nele as preferidas do Compartilhamento.</p>`);
 }
 function fotosHTML() {
-  const total = S.media.length, vids = S.media.filter(m => m.kind === "video").length, seg = UI.seg === "albuns" ? "albuns" : "comp", nComp = compart().length;
+  const total = S.media.length, vids = S.media.filter(m => m.kind === "video").length, seg = UI.seg === "comp" ? "comp" : "albuns", nComp = compart().length;
   return `
   <div class="appbar"><span style="font-weight:700;font-size:15px">Tudo de vocês</span>
-    <span class="acts"><button data-act="subir" aria-label="Subir fotos e vídeos" style="display:flex;gap:6px;align-items:center;color:var(--red);font-weight:700;font-size:14.5px">${ic("upload", 20, 2.2)}Subir</button></span></div>
+    <span class="acts">${UI.sel && seg === "comp" ? `<button class="appbtn" data-act="s-cancelar">Cancelar</button>` : `<button data-act="subir" aria-label="Subir fotos e vídeos" class="appbtn">${ic("upload", 20, 2.2)}Subir</button>${seg === "comp" && nComp ? `<button class="appbtn sel" data-act="s-escolher">Selecionar</button>` : ""}`}</span></div>
   <h1 class="big-title">Fotos e vídeos</h1>
   <p class="sub-title">${plural(total, "item", "itens")} dos dois · ${plural(vids, "vídeo", "vídeos")}</p>
   <div class="seg" role="group" aria-label="Fotos e vídeos">
-    <button data-seg="comp" aria-pressed="${seg === "comp"}">Compartilhamento${nComp ? ` <span class="segn">${fmtN(nComp)}</span>` : ""}</button>
     <button data-seg="albuns" aria-pressed="${seg === "albuns"}">Álbuns</button>
+    <button data-seg="comp" aria-pressed="${seg === "comp"}">Compartilhamento${nComp ? ` <span class="segn">${fmtN(nComp)}</span>` : ""}</button>
   </div>
   ${seg === "comp" ? compartBody() : albunsBody()}<div style="height:16px"></div>`;
 }
@@ -700,10 +700,10 @@ function renderPanel() {
   const list = tripMedia(t.id), sel = UI.sel, y = panel.scrollTop;
   const datas = t.start_date || t.end_date ? `${rangeLabel(t.start_date, t.end_date)} · ` : "";
   const acoes = sel
-    ? `<p class="cp-info" style="margin-top:12px">Toque nas fotos e vídeos.</p>`
+    ? `<p class="cp-info" style="margin-top:12px">Toque ou arraste o dedo sobre as fotos e vídeos para marcar.</p>`
     : `<div class="bar-actions"><button class="pbtn red" data-act="trip-upload">Enviar fotos</button><button class="pbtn" data-act="trip-pick">Juntar das já enviadas</button></div>
-       <div class="bar-actions"><button class="pbtn" data-act="s-escolher" ${list.length ? "" : "disabled"}>Selecionar</button><button class="pbtn" data-act="alb-edit">Renomear</button><button class="pbtn dng" data-act="trip-del">Apagar álbum</button></div>`;
-  panel.innerHTML = `<div class="appbar"><button class="back" data-act="fecharpanel" aria-label="Voltar">${ic("back", 22)}Fotos</button><span></span></div>
+       <div class="bar-actions"><button class="pbtn" data-act="alb-edit">Renomear</button><button class="pbtn dng" data-act="trip-del">Apagar álbum</button></div>`;
+  panel.innerHTML = `<div class="appbar"><button class="back" data-act="fecharpanel" aria-label="Voltar">${ic("back", 22)}Fotos</button><span class="acts">${sel ? `<button class="appbtn" data-act="s-cancelar">Cancelar</button>` : list.length ? `<button class="appbtn sel" data-act="s-escolher">Selecionar</button>` : ""}</span></div>
     <h1 class="big-title">${esc(t.name)}</h1><p class="sub-title">${esc(datas)}${plural(list.length, "item", "itens")} · nunca somem</p>${acoes}
     ${list.length ? `<div class="pgrid" style="margin-top:14px">${list.map(m => selTile(m, sel)).join("")}</div>` : `<p class="none" style="padding:12px 16px">Nenhuma foto neste álbum ainda. Envie novas ou junte as que estão no Compartilhamento.</p>`}
     <div style="height:${sel ? 130 : 30}px"></div>`;
@@ -716,17 +716,67 @@ function closePanel(quick) { UI.panel = null; UI.sel = null; panel.classList.rem
 /* ---- seleção em vários (Compartilhamento e álbum): barra de ações ---- */
 function drawSelbar() {
   const el = $("selbar"); if (!el) return;
-  const ctx = !UI.sel ? null : UI.panel && UI.panel.type === "trip" ? "album" : (!UI.panel && UI.tab === "fotos" && UI.seg !== "albuns" ? "comp" : null);
+  const ctx = !UI.sel ? null : UI.panel && UI.panel.type === "trip" ? "album" : (!UI.panel && UI.tab === "fotos" && UI.seg === "comp" ? "comp" : null);
   if (!ctx) { el.hidden = true; el.innerHTML = ""; return; }
   const n = UI.sel.size, dis = n ? "" : "disabled";
   const b = (act, icn, txt, cls = "") => `<button class="sb ${cls}" data-act="${act}" ${dis}>${ic(icn, 21, 1.9)}<span>${txt}</span></button>`;
   el.hidden = false;
-  el.innerHTML = `<div class="sb-top"><span class="sb-n">${n ? plural(n, "escolhido", "escolhidos") : "Nada escolhido"}</span><button class="link-sm" data-act="s-todas">Marcar todos</button><button class="link-sm" data-act="s-cancelar">Cancelar</button></div>
+  el.innerHTML = `<div class="sb-top"><span class="sb-n">${n ? plural(n, "escolhida", "escolhidas") : "Nada escolhido"}</span><button class="link-sm" data-act="s-todas">${n && n === ctxIds().length ? "Desmarcar todos" : "Marcar todos"}</button><button class="link-sm" data-act="s-cancelar">Cancelar</button></div>
     <div class="sb-btns">${b("s-album", "album", "Mover para álbum")}${b("s-salvar", "download", "Salvar no celular")}${b("s-feed", "heart", "Pôr no feed")}${ctx === "album" ? b("s-tirar", "minus", "Tirar do álbum") : ""}${b("s-apagar", "trash", "Apagar", "dng")}</div>`;
 }
 const ctxIds = () => (UI.panel && UI.panel.type === "trip" ? tripMedia(UI.panel.id) : compartDias().flatMap(d => d.list)).map(m => m.id);
 const selRender = () => { if (UI.panel) renderPanel(); else render(true); };
 function toggleSel(id) { if (!UI.sel) return; UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); selRender(); }
+/* arrastar o dedo (ou o mouse) por cima das miniaturas marca várias, como no app Fotos do iPhone */
+let DS = null, SWALLOW = false;
+function dsApply(id) {
+  if (!UI.sel) return;
+  const on = DS.mode === "on"; if (UI.sel.has(id) === on) return;
+  on ? UI.sel.add(id) : UI.sel.delete(id);
+  const el = document.querySelector(`.ptile[data-pm="${id}"]`); if (el) el.setAttribute("aria-pressed", on);
+  DS.dirty = true;
+}
+function dsAt(x, y) { const el = document.elementFromPoint(x, y), t = el && el.closest && el.closest(".ptile"); if (t && t.dataset.pm) dsApply(t.dataset.pm); }
+function dsPath(x0, y0, x1, y1) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 24));
+  for (let i = 1; i <= n; i++) dsAt(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n);
+  drawSelbar();
+}
+function dsLoop() {
+  if (!DS || !DS.active) return;
+  const r = DS.host.getBoundingClientRect(), top = r.top + 84, bot = r.bottom - 150;
+  let v = 0;
+  if (DS.ly < top) v = -Math.min(1, (top - DS.ly) / 70) * 20; else if (DS.ly > bot) v = Math.min(1, (DS.ly - bot) / 70) * 20;
+  if (v) { DS.host.scrollTop += v; dsAt(DS.lx, DS.ly); drawSelbar(); }
+  DS.raf = requestAnimationFrame(dsLoop);
+}
+function dsEnd() {
+  const d = DS; DS = null; if (!d) return;
+  if (d.raf) cancelAnimationFrame(d.raf);
+  if (d.active) { SWALLOW = true; setTimeout(() => { SWALLOW = false; }, 120); selRender(); }
+}
+[view, panel].forEach(host => host.addEventListener("pointerdown", e => {
+  if (!UI.sel || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const t = e.target.closest(".ptile"); if (!t) return;
+  DS = { pid: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, id: t.dataset.pm, host, active: false, mode: null, raf: 0 };
+}));
+document.addEventListener("pointermove", e => {
+  if (!DS || e.pointerId !== DS.pid) return;
+  if (!DS.active) {
+    const dx = e.clientX - DS.x, dy = e.clientY - DS.y, mouse = e.pointerType === "mouse";
+    if (mouse ? Math.hypot(dx, dy) > 4 : (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2)) {
+      DS.active = true; DS.mode = UI.sel.has(DS.id) ? "off" : "on"; dsApply(DS.id); dsPath(DS.x, DS.y, e.clientX, e.clientY); DS.raf = requestAnimationFrame(dsLoop);
+    } else if (!mouse && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) DS = null;   /* começou na vertical: é rolagem */
+    if (DS) { DS.lx = e.clientX; DS.ly = e.clientY; }
+    return;
+  }
+  dsPath(DS.lx, DS.ly, e.clientX, e.clientY); DS.lx = e.clientX; DS.ly = e.clientY;
+});
+document.addEventListener("pointerup", e => { if (DS && e.pointerId === DS.pid) dsEnd(); });
+document.addEventListener("pointercancel", e => { if (DS && e.pointerId === DS.pid) dsEnd(); });
+document.addEventListener("touchmove", e => { if (DS && DS.active) e.preventDefault(); }, { passive: false });
+document.addEventListener("dragstart", e => { if (UI.sel && e.target.closest && e.target.closest(".ptile")) e.preventDefault(); });
+document.addEventListener("click", e => { if (SWALLOW) { e.stopPropagation(); e.preventDefault(); } }, true);
 const selRows = () => [...(UI.sel || [])].map(findMedia).filter(Boolean);
 
 /* ---- visualizador (uma foto; arrastar para o lado passa para a seguinte) ---- */
@@ -2597,7 +2647,7 @@ function copyCode() {
 function refreshViews() { render(true); if (UI.panel) renderPanel(); if (UI.viewer) renderViewer(); if (UI.feedList) renderFeedList(); }
 $("tabbar").addEventListener("click", e => {
   const b = e.target.closest(".tab"); if (!b) return;
-  closePanel(); closeViewer(); closeFeedList(); UI.sel = null;
+  closePanel(); closeViewer(); closeFeedList(); UI.sel = null; if (b.dataset.tab === "fotos") UI.seg = "albuns";   /* Fotos abre sempre em Álbuns */
   if (b.dataset.tab === UI.tab && UI.tab === "listas") UI.openList = null;
   UI.tab = b.dataset.tab; render();
   view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter");

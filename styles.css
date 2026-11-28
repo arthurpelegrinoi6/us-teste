@@ -621,3 +621,10 @@ a.song-line:active .go{opacity:.7}
 
 /* nada vaza para os lados: o app não rola na horizontal nem por código (overflow:clip não é rolável) */
 .shell,.main{overflow:hidden;overflow:clip}
+
+/* us-v18d: Selecionar no topo e arrastar para marcar */
+.appbtn{display:flex;gap:6px;align-items:center;color:var(--red);font-weight:700;font-size:14.5px;min-height:44px;padding:0 2px}
+.appbtn.sel{padding:0 14px;margin-right:-4px;border-radius:999px;background:var(--rose)}
+.appbtn:active{opacity:.7}
+.ptile[aria-pressed]{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.ptile img,.ptile video{-webkit-user-drag:none;user-select:none;pointer-events:none}
