@@ -1961,7 +1961,7 @@ async function fotoRevelada(m, n) {
   /* data: DD/MM/AA, 7 segmentos, canto inferior direito (mesmas proporções do CSS .stamp) */
   const parts = stampParts(m);
   if (parts) {
-    const fs = pw * .062; c.font = `${fs}px "DSEG7"`; c.textBaseline = "alphabetic";
+    const fs = pw * .053; c.font = `${fs}px "DSEG7"`; c.textBaseline = "alphabetic";
     const dw = c.measureText("0").width, sp = fs * .06, slw = fs * .34;
     let tw = 0; parts.forEach((p, i) => { tw += p.length * (dw + sp) + (i < parts.length - 1 ? slw : 0); });
     const x0 = px + pw - pw * .06 - tw, base = py + ph - ph * .05 - fs * .06;
