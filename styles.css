@@ -38,7 +38,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .av svg{width:100%;height:100%;display:block}
 .names{font-family:var(--f-display);font-weight:400;font-size:30px;letter-spacing:-.025em;line-height:1.05;margin:10px 0 2px}
 .bio{font-size:14px;color:var(--ink-2)}
-.bio b{color:var(--red);font-family:var(--f-display);font-weight:500;font-style:italic;font-size:17px;letter-spacing:-.01em;white-space:nowrap}
+.bio b{color:var(--red);font-weight:600;white-space:nowrap}
 .song-line{display:flex;align-items:center;gap:14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 2px}
 .song-line .note{width:42px;height:42px;border-radius:50%;background:var(--rose);color:var(--red);display:grid;place-items:center;flex:none}
 .song-line .lbl{font-size:12px;font-weight:600;color:var(--ink-3)}
