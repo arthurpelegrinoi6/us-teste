@@ -702,3 +702,10 @@ a.song-line:active .go{opacity:.7}
 .cframe img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;-webkit-user-drag:none}
 .cframe .cgrid{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;background:linear-gradient(to right,transparent 33.2%,rgba(255,255,255,.55) 33.3%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.55) 66.6%,transparent 66.8%),linear-gradient(to bottom,transparent 33.2%,rgba(255,255,255,.55) 33.3%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.55) 66.6%,transparent 66.8%)}
 .cframe.drag .cgrid{opacity:1}
+
+/* álbum: título com os 3 pontinhos à direita (us-v21) */
+.alb-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.alb-head .big-title{min-width:0;overflow-wrap:anywhere}
+.alb-more{flex:none;width:44px;height:44px;margin:2px 8px 0 0;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
+.alb-more:active{background:var(--line)}
+.lopt.dng,.lopt.dng em{color:var(--red)}

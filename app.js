@@ -71,6 +71,7 @@ function relDay(iso) {
 
 const IC = {
   agenda: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 14.5h2M13.5 14.5h2"/>',
+  more: '<circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/>',
   back: '<path d="m15 5-7 7 7 7"/>', next: '<path d="m9 5 7 7-7 7"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>', trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3Z"/><path d="M12 15v6"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
@@ -716,9 +717,9 @@ function renderPanel() {
   const acoes = sel
     ? `<p class="cp-info" style="margin-top:12px">Toque ou arraste o dedo sobre as fotos e vídeos para marcar.</p>`
     : `<div class="bar-actions"><button class="pbtn red" data-act="trip-upload">Enviar fotos</button><button class="pbtn" data-act="trip-pick">Juntar das já enviadas</button></div>
-       <div class="bar-actions"><button class="pbtn" data-act="alb-edit">Renomear</button>${capaOK(t) && list.some(m => m.kind === "photo") ? `<button class="pbtn" data-act="alb-capa">Trocar capa</button>` : ""}<button class="pbtn dng" data-act="trip-del">Apagar álbum</button></div>`;
+`;
   panel.innerHTML = `<div class="appbar"><button class="back" data-act="fecharpanel" aria-label="Voltar">${ic("back", 22)}Fotos</button><span class="acts">${sel ? `<button class="appbtn" data-act="s-cancelar">Cancelar</button>` : list.length ? `<button class="appbtn sel" data-act="s-escolher">Selecionar</button>` : ""}</span></div>
-    <h1 class="big-title">${esc(t.name)}</h1><p class="sub-title">${esc(datas)}${plural(list.length, "item", "itens")} · nunca somem</p>${acoes}
+    <div class="alb-head"><h1 class="big-title">${esc(t.name)}</h1>${sel ? "" : `<button class="alb-more" data-act="alb-menu" aria-label="Opções do álbum">${ic("more", 24, 2.4)}</button>`}</div><p class="sub-title">${esc(datas)}${plural(list.length, "item", "itens")} · nunca somem</p>${acoes}
     ${list.length ? `<div class="pgrid" style="margin-top:14px">${list.map(m => selTile(m, sel)).join("")}</div>` : `<p class="none" style="padding:12px 16px">Nenhuma foto neste álbum ainda. Envie novas ou junte as que estão no Compartilhamento.</p>`}
     <div style="height:${sel ? 130 : 30}px"></div>`;
   panel.scrollTop = y;
@@ -2205,6 +2206,23 @@ function tripPick() {
     onUpload: async files => { closeSheet(); await uploadFiles(files, { trip_id: tid }); }
   });
 }
+/* menu dos 3 pontinhos do álbum */
+function openAlbumMenu() {
+  const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (!t) return;
+  const temCapa = capaOK(t) && tripMedia(t.id).some(m => m.kind === "photo");
+  openSheet({
+    focus: false,
+    view: () => `<h3>${esc(t.name)}</h3>
+      <div class="lopts"><button class="lopt" data-s="ren"><span>Renomear</span><em>${ic("edit", 18)}</em></button>${temCapa ? `<button class="lopt" data-s="capa"><span>Trocar capa</span><em>${ic("album", 18)}</em></button>` : ""}<button class="lopt dng" data-s="del"><span>Apagar álbum</span><em>${ic("trash", 18)}</em></button></div>
+      <button class="btn ghost" data-s="no">Cancelar</button>`,
+    on: {
+      ren: () => openAlbumForm(t),
+      capa: () => openCapaPicker(t),
+      del: () => deleteTrip(),
+      no: () => closeSheet()
+    }
+  });
+}
 function deleteTrip() {
   const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (!t) return;
   const itens = tripMedia(t.id), noFeed = itens.filter(m => m.in_feed).length, voltam = itens.length - noFeed;
@@ -3012,7 +3030,7 @@ $("main").addEventListener("click", e => {
   }
   const A = {
     editar: openProfile, novo: openNewPost, capa: () => openCoverPicker(false), copiar: copyCode, subir: pedirEnvio,
-    novoalbum: () => openAlbumForm(null), "alb-edit": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openAlbumForm(t); }, "alb-capa": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openCapaPicker(t); }, "v-capa": () => { const m = findMedia(UI.viewer), t = m && S.trips.find(x => x.id === m.trip_id); if (t) openCapaAjuste(t, m); }, "trip-upload": tripUpload, "trip-pick": tripPick, "trip-del": deleteTrip,
+    novoalbum: () => openAlbumForm(null), "alb-edit": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openAlbumForm(t); }, "alb-capa": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openCapaPicker(t); }, "v-capa": () => { const m = findMedia(UI.viewer), t = m && S.trips.find(x => x.id === m.trip_id); if (t) openCapaAjuste(t, m); }, "trip-upload": tripUpload, "trip-pick": tripPick, "trip-del": deleteTrip, "alb-menu": openAlbumMenu,
     fecharpanel: () => closePanel(), fecharviewer: () => closeViewer(), fecharfeed: () => closeFeedList(),
     "v-prev": () => navViewer(-1), "v-next": () => navViewer(1),
     "f-unfeed": () => toggleFeed(d.id), "f-edit": () => openEditMedia(d.id), "f-del": () => deleteMedia(d.id),
