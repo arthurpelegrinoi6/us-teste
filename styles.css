@@ -664,3 +664,20 @@ a.song-line:active .go{opacity:.7}
 .gmanual summary::-webkit-details-marker{display:none}
 .gmanual summary::after{content:"›";margin-left:6px;transition:transform .2s}
 .gmanual[open] summary::after{transform:rotate(90deg)}
+
+/* nota dos dois: média na lista, nota de cada um no detalhe */
+.nota{display:flex;align-items:center;gap:8px;min-height:34px;margin:2px 0 0 -2px;padding:0 4px;border-radius:10px;text-align:left;flex-wrap:wrap}
+.sview{display:inline-flex;gap:2px}
+.sv{position:relative;display:inline-grid;color:#cdbcbf}
+.sv svg{fill:none;display:block}
+.sv .fill{position:absolute;inset:0;color:var(--red);clip-path:inset(0 calc(100% - var(--f)) 0 0)}
+.sv .fill svg{fill:currentColor}
+.nnum{font-size:13px;font-weight:700;color:var(--ink-2)}
+.ndica{font-size:12.5px;color:var(--ink-3)}
+.nrow2{display:flex;align-items:center;gap:10px;min-height:52px}
+.nrow2 .who{width:84px;flex:none;font-weight:700;font-size:15px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nrow2 .val{margin-left:auto;font-size:14px;color:var(--ink-2);font-weight:600}
+.stars.big{margin:0}
+.stars.big .star{width:40px;height:44px}
+.stars.big.ro{display:inline-flex;gap:14px;padding-left:7px}
+.hint.small{font-size:13px}

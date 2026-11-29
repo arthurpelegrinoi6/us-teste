@@ -88,7 +88,7 @@ function ic(name, size = 22, sw = 2) {
 const PLAY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5Z"/></svg>';
 
 /* ============ estado ============ */
-const S = { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], loaded: false, lastLoad: 0 };
+const S = { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], ratings: [], loaded: false, lastLoad: 0 };
 const t0 = todayDate();
 const UI = {
   tab: "feed", seg: "albuns", openList: null, panel: null, viewer: null, vlist: null, vdir: 0, feedList: false,
@@ -171,7 +171,7 @@ async function loadData() {
   S.members = sortMembers(mem);
   if (!me()) { S.couple = null; return false; }
   const coupleId = me().couple_id;
-  const [couple, media, trips, lists, items, events, cals, dts, secs, dtit, rems] = await Promise.all([
+  const [couple, media, trips, lists, items, events, cals, dts, secs, dtit, rems, rats] = await Promise.all([
     q(sb.from("couples").select("*").eq("id", coupleId).single()),
     fetchAll("media", b => b.order("taken_at", { ascending: false }).order("created_at", { ascending: false }).order("id")),
     q(sb.from("trips").select("*").order("created_at", { ascending: false })),
@@ -182,8 +182,10 @@ async function loadData() {
     sb.from("couple_dates").select("*").order("created_at", { ascending: true }).then(r => r.error ? [] : r.data, () => []),
     sb.from("list_sections").select("*").order("position", { ascending: true }).then(r => r.error ? [] : r.data, () => []),
     sb.from("media_day_titles").select("*").then(r => r.error ? [] : r.data, () => []),
-    sb.from("task_reminders").select("*").then(r => r.error ? [] : r.data, () => [])
+    sb.from("task_reminders").select("*").then(r => r.error ? [] : r.data, () => []),
+    fetchAll("list_item_ratings", b => b.order("item_id")).catch(() => [])
   ]);
+  S.ratings = rats;
   S.dates = dts; S.sections = secs; S.taskRem = rems;
   S.dayTitles = dtit;
   S.couple = couple; S.media = media.filter(m => !m.expires_at || new Date(m.expires_at) > Date.now());   /* já vencida e ainda não apagada pela limpeza: some da tela */
@@ -507,7 +509,7 @@ async function signOut() {
   resetState(); UI.authTab = "entrar"; showAuth();
 }
 function resetState() {
-  Object.assign(S, { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], loaded: false });
+  Object.assign(S, { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], ratings: [], loaded: false });
   Object.assign(UI, { tab: "feed", openList: null, panel: null, viewer: null, dflow: null });
   urlCache.clear(); closePanel(true); closeViewer(true); closeSheet();
 }
@@ -947,8 +949,49 @@ function listasHTML() {
 }
 const STAR = '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9L3.5 9.7l5.9-.8Z"/>';
 IC.star = STAR;
+/* ---- nota de cada um: a que aparece é a média dos dois (arredondada para meia estrela) ---- */
+const notaDe = (it, uid) => { const r = S.ratings.find(x => x.item_id === it.id && x.user_id === uid); return r ? r.rating : null; };
+const minhaNota = it => notaDe(it, S.user && S.user.id);
+const notaDele = it => { const p = partner(); return p ? notaDe(it, p.user_id) : null; };
+const fmtNota = v => String(v).replace(".", ",");
+function notaMedia(it) {
+  const a = minhaNota(it), b = notaDele(it), v = [a, b].filter(x => x != null);
+  if (!v.length) return null;
+  const m = v.reduce((x, y) => x + y, 0) / v.length;
+  return { val: Math.round(m * 2) / 2, n: v.length };
+}
+function starsView(val, size = 18) {
+  return `<span class="sview" aria-hidden="true">${[1, 2, 3, 4, 5].map(n => { const f = Math.max(0, Math.min(1, (val || 0) - (n - 1))); return `<span class="sv" style="--f:${f * 100}%">${ic("star", size, 1.6)}<span class="fill">${ic("star", size, 1.6)}</span></span>`; }).join("")}</span>`;
+}
+function notaDica(it, med) {
+  if (!med || med.n === 2 || !partner()) return "";
+  return minhaNota(it) != null ? `Falta a nota de ${partnerName()}` : "Dê a sua nota";
+}
+function notaHTML(it) {
+  const med = notaMedia(it), dica = notaDica(it, med);
+  const lab = !med ? `Sem nota. Toque para dar a sua: ${it.text}` : `Nota ${fmtNota(med.val)} de 5${med.n === 2 ? ", média dos dois" : ""}. Toque para ver ou mudar: ${it.text}`;
+  return `<button type="button" class="nota" data-rate="${it.id}" aria-label="${esc(lab)}">${starsView(med ? med.val : 0)}${med && med.n === 2 ? `<span class="nnum">${fmtNota(med.val)}</span>` : ""}${dica ? `<span class="ndica">${esc(dica)}</span>` : ""}</button>`;
+}
+function openNotas(id) {
+  const it = S.items.find(i => i.id === id); if (!it) return;
+  const p = partner(), nomeEle = partnerName();
+  const linha = (quem, v, editavel) => `<div class="nrow2"><span class="who">${esc(quem)}</span>${editavel
+    ? `<span class="stars big" role="group" aria-label="Sua nota de 1 a 5">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="star ${v >= n ? "on" : ""}" data-s="dar" data-n="${n}" aria-pressed="${v === n}" aria-label="Nota ${n} de 5">${ic("star", 26, 1.6)}</button>`).join("")}</span>`
+    : `<span class="stars big ro" aria-label="${v ? `Nota ${v} de 5` : "Ainda sem nota"}">${starsView(v || 0, 26)}</span>`}<span class="val">${v ? "★" + v : "sem nota"}</span></div>`;
+  openSheet({
+    model: {}, focus: false,
+    view: () => { const med = notaMedia(it), a = minhaNota(it), b = notaDele(it);
+      return `<h3>${esc(it.text.length > 70 ? it.text.slice(0, 70) + "…" : it.text)}</h3>
+      <p class="hint">${med && med.n === 2 ? `Média dos dois: <b>${fmtNota(med.val)}</b>` : p ? "A nota que aparece na lista é a média dos dois." : "Dê a sua nota."}</p>
+      ${linha("Você", a, true)}
+      ${p ? linha(nomeEle, b, false) : ""}
+      ${a != null ? `<p class="hint small">Toque na mesma estrela para tirar a sua nota.</p>` : ""}
+      <button type="button" class="btn ghost" data-s="fechar">Pronto</button>`; },
+    on: { fechar: () => closeSheet(), dar: t => setRating(id, +t.dataset.n) }
+  });
+}
 function itemHTML(it, L) {
-  const stars = L.rated ? `<div class="stars" role="group" aria-label="Nota de 1 a 5">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="star ${it.rating >= n ? "on" : ""}" data-rate="${it.id}" data-n="${n}" aria-pressed="${it.rating === n}" aria-label="Nota ${n} de 5: ${esc(it.text)}">${ic("star", 20, 1.6)}</button>`).join("")}</div>` : "";
+  const stars = L.rated ? notaHTML(it) : "";
   return `<div class="citem ${it.done ? "done" : ""}" data-item="${it.id}"><button class="cbox" data-check="${it.id}" aria-pressed="${it.done}" aria-label="${it.done ? "Desmarcar" : "Marcar"}: ${esc(it.text)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button><div class="body"><textarea class="tx-in" rows="1" maxlength="5000" data-edit="${it.id}" enterkeyhint="done" autocomplete="off" aria-label="Texto do item">${esc(it.text)}</textarea>${stars}</div><button class="grip" data-grip="${it.id}" aria-label="Arrastar para mudar a ordem: ${esc(it.text)}">${ic("grip", 20, 2)}</button><button class="del" data-delitem="${it.id}" aria-label="Apagar item: ${esc(it.text)}">${ic("x", 18, 2)}</button></div>`;
 }
 const addRowHTML = secId => `<div class="nadd"><span class="cbox" aria-hidden="true"></span><textarea class="nitem" rows="1" data-sec="${esc(secId || "")}" placeholder="Novo item" aria-label="Novo item" maxlength="5000" enterkeyhint="done" autocomplete="off" autocapitalize="sentences"></textarea></div>`;
@@ -2107,15 +2150,27 @@ async function toggleItem(id) {
 }
 async function deleteItem(id) {
   const it = S.items.find(i => i.id === id); if (!it) return;
-  try { await q(sb.from("list_items").delete().eq("id", id)); S.items = S.items.filter(i => i.id !== id); touchList(it.list_id); render(true); }
+  try { await q(sb.from("list_items").delete().eq("id", id)); S.items = S.items.filter(i => i.id !== id); S.ratings = S.ratings.filter(r => r.item_id !== id); touchList(it.list_id); render(true); }
   catch (e) { toast(friendly(e)); }
 }
 async function setRating(id, n) {
-  const it = S.items.find(i => i.id === id); if (!it) return;
-  const old = it.rating, val = old === n ? null : n;
-  it.rating = val; render(true);
-  try { await q(sb.from("list_items").update({ rating: val }).eq("id", id)); touchList(it.list_id); }
-  catch (e) { it.rating = old; render(true); toast(friendly(e)); }
+  const it = S.items.find(i => i.id === id); if (!it || !S.user || !S.couple) return;
+  const uid = S.user.id, antes = S.ratings.find(r => r.item_id === id && r.user_id === uid) || null, old = antes ? antes.rating : null;
+  const val = old === n ? null : n;
+  S.ratings = S.ratings.filter(r => !(r.item_id === id && r.user_id === uid)); if (val != null) S.ratings.push({ item_id: id, user_id: uid, couple_id: S.couple.id, rating: val });
+  render(true); if (SH) drawSheet();
+  try {
+    if (val == null) await q(sb.from("list_item_ratings").delete().eq("item_id", id).eq("user_id", uid));
+    else if (antes) await q(sb.from("list_item_ratings").update({ rating: val }).eq("item_id", id).eq("user_id", uid));
+    else {
+      try { await q(sb.from("list_item_ratings").insert({ item_id: id, user_id: uid, couple_id: S.couple.id, rating: val })); }
+      catch (e) { if (String(e && (e.code || e.message || "")).includes("23505") || /duplicate key/i.test(String(e && e.message))) await q(sb.from("list_item_ratings").update({ rating: val }).eq("item_id", id).eq("user_id", uid)); else throw e; }
+    }
+    touchList(it.list_id);
+  } catch (e) {
+    S.ratings = S.ratings.filter(r => !(r.item_id === id && r.user_id === uid)); if (antes) S.ratings.push(antes);
+    render(true); if (SH) drawSheet(); toast(friendly(e));
+  }
 }
 async function toggleRated() {
   const L = S.lists.find(l => l.id === UI.openList); if (!L) return;
@@ -2806,7 +2861,7 @@ $("main").addEventListener("click", e => {
   if (d.delitem) return deleteItem(d.delitem);
   if (d.delev) return deleteEvent(d.delev);
   if (d.ev) { const x = S.events.find(v => v.id === d.ev); if (x && x.auto_key) return toast("Essa data vem do perfil. Para mudar, toque em Editar perfil."); return x && openEventForm(x); }
-  if (d.rate) return setRating(d.rate, +d.n);
+  if (d.rate) return openNotas(d.rate);
   if (d.delsec) return deleteSection(d.delsec);
   if (d.sug) { if (sugBusy) return; const x = MODELOS.find(m => m.k === d.sug); if (!x) return; sugBusy = true; return newList(x).finally(() => { sugBusy = false; }); }
   if (d.day) { UI.selDay = d.day; return render(true); }
