@@ -898,7 +898,7 @@ function postHTML(m, minis) {
   return `<article class="fpost" data-fp="${m.id}">
     <div class="post-head"><span class="mini">${minis}</span><div><div class="who">${esc(coupleNames())}</div><div class="where">${esc(m.place || "")}</div></div></div>
     <div class="vmedia rev"><div class="print"><div class="ph">${mediaEl}${lifted}${m.kind === "video" ? "" : `<span class="stamp" aria-hidden="true">${stampTxt(m)}</span>`}</div></div></div>
-    <div class="fbar" role="toolbar" aria-label="Ações do post"><div class="fbar-l">${fb("f-unfeed", "heartfill", "Tirar do feed", m.id, "heart-on")}${fb("f-save", "download", "Salvar no celular", m.id)}${fb("f-edit", "edit", "Editar detalhes", m.id)}</div>${fb("f-del", "trash", "Apagar", m.id)}</div>
+    <div class="fbar" role="toolbar" aria-label="Ações do post"><div class="fbar-l">${fb("f-save", "download", "Salvar no celular", m.id)}${fb("f-edit", "edit", "Editar detalhes", m.id)}</div>${fb("f-del", "trash", "Apagar", m.id)}</div>
     <div class="post-body">${m.caption ? `<b>${esc(coupleNames())}</b> ${esc(m.caption)}` : `<span style="color:var(--ink-2)">Sem legenda.</span>`}
       <div class="date">${esc(fmtLong(m.taken_at))}${m.place ? ` · ${esc(m.place)}` : ""}${trip ? ` · álbum ${esc(trip.name)}` : ""}</div></div></article>`;
 }
