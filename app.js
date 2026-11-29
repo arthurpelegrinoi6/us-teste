@@ -557,17 +557,22 @@ function avatar(m, cls = "av") {
   if (m.avatar_path) return `<span class="${cls}">${imgTag(m.avatar_path, m.display_name || "")}</span>`;
   return `<span class="${cls} init" aria-hidden="true">${esc((m.display_name || "?").trim().charAt(0).toUpperCase())}</span>`;
 }
-/* data laranja de câmera dos anos 90: DD MM 'AA a partir de taken_at (só aparência) */
-function stampTxt(m) {
+/* data laranja de câmera dos anos 90: DD/MM/AA a partir de taken_at (só aparência). A barra é desenhada (a fonte não tem "/") */
+function stampParts(m) {
   const x = /^(\d{4})-(\d{2})-(\d{2})/.exec(m.taken_at || "");
-  return x ? `${x[3]} ${x[2]} <span class="ap">'${x[1].slice(2)}</span>` : "";
+  return x ? [x[3], x[2], x[1].slice(2)] : null;
 }
+function stampTxt(m) {
+  const p = stampParts(m);
+  return p ? p.join('<i class="sl"></i>') : "";
+}
+const lifted = '<i class="lift" aria-hidden="true"></i>';
 function tile(m, extra = "", rev = false) {
   const media = m.kind === "video"
     ? `<video data-path="${esc(m.path)}" data-thumb="1"${srcPre(m.path, "#t=0.1")} preload="metadata" muted playsinline aria-hidden="true"></video><span class="vid">${PLAY}</span>`
     : imgTag(m.thumb_path || m.path, m.caption || m.place || "Foto");
   const label = `aria-label="${m.kind === "video" ? "Vídeo" : "Foto"}${m.caption ? ": " + esc(m.caption) : ""}"`;
-  if (rev) return `<button class="tile print" data-media="${m.id}" ${label} ${extra}><span class="ph">${media}<span class="stamp" aria-hidden="true">${stampTxt(m)}</span></span></button>`;
+  if (rev) return `<button class="tile print" data-media="${m.id}" ${label} ${extra}><span class="ph">${media}${lifted}<span class="stamp" aria-hidden="true">${stampTxt(m)}</span></span></button>`;
   return `<button class="tile" data-media="${m.id}" ${label} ${extra}>${media}</button>`;
 }
 
@@ -874,8 +879,8 @@ function postHTML(m, minis) {
     : imgTag(m.path, m.caption || "Foto", 'loading="lazy" decoding="async"');
   return `<article class="fpost" data-fp="${m.id}">
     <div class="post-head"><span class="mini">${minis}</span><div><div class="who">${esc(coupleNames())}</div><div class="where">${esc(m.place || "")}</div></div></div>
-    <div class="vmedia rev"><div class="print"><div class="ph">${mediaEl}${m.kind === "video" ? "" : `<span class="stamp" aria-hidden="true">${stampTxt(m)}</span>`}</div></div></div>
-    <div class="vact"><button class="pbtn" data-act="f-unfeed" data-id="${m.id}">Tirar do feed</button><button class="pbtn" data-act="f-edit" data-id="${m.id}">Editar detalhes</button><button class="pbtn dng" data-act="f-del" data-id="${m.id}">Apagar</button></div>
+    <div class="vmedia rev"><div class="print"><div class="ph">${mediaEl}${lifted}${m.kind === "video" ? "" : `<span class="stamp" aria-hidden="true">${stampTxt(m)}</span>`}</div></div></div>
+    <div class="vact"><button class="pbtn" data-act="f-unfeed" data-id="${m.id}">Tirar do feed</button><button class="pbtn" data-act="f-save" data-id="${m.id}">Salvar no celular</button><button class="pbtn" data-act="f-edit" data-id="${m.id}">Editar detalhes</button><button class="pbtn dng" data-act="f-del" data-id="${m.id}">Apagar</button></div>
     <div class="post-body">${m.caption ? `<b>${esc(coupleNames())}</b> ${esc(m.caption)}` : `<span style="color:var(--ink-2)">Sem legenda.</span>`}
       <div class="date">${esc(fmtLong(m.taken_at))}${m.place ? ` · ${esc(m.place)}` : ""}${trip ? ` · álbum ${esc(trip.name)}` : ""}</div></div></article>`;
 }
@@ -1886,22 +1891,100 @@ async function urlAssinada(path) {
   urlCache.set(path, { url: data.signedUrl, exp: Date.now() + 55 * 60e3 });
   return data.signedUrl;
 }
-async function baixarFoto(m, n) {
+/* mesmos números do filtro "Revelada" do styles.css (.print .ph): usados para gravar o visual na foto baixada */
+const FILM = { sepia: .18, sat: 1.1, contrast: 1.08, bright: 1.06, lift: [24, 18, 14], vig: .2, grain: .18, ink: "#ff6a1a" };
+const carregarImagem = blob => new Promise((ok, no) => {
+  const u = URL.createObjectURL(blob), im = new Image();
+  im.onload = () => { URL.revokeObjectURL(u); ok(im); };
+  im.onerror = () => { URL.revokeObjectURL(u); no(new Error("imagem")); };
+  im.src = u;
+});
+/* a foto do feed com margem de papel, filtro, grão, vinheta e data gravados: 1080x1350 (4:5) a partir do arquivo original */
+async function fotoRevelada(m, n) {
+  const r = await fetch(await urlAssinada(m.path)); if (!r.ok) throw new Error("download");
+  const im = await carregarImagem(await r.blob());
+  await document.fonts.load('40px "DSEG7"'); await document.fonts.ready;
+  if (!document.fonts.check('40px "DSEG7"')) throw new Error("fonte");
+  const W = 1080, H = 1350, mg = Math.round(W * .05), pw = W - 2 * mg, ph = Math.round(pw * 5 / 4), px = mg, py = mg;
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const c = cv.getContext("2d"); if (!c) throw new Error("canvas");
+  c.fillStyle = "#fffdf8"; c.fillRect(0, 0, W, H);
+  /* foto recortada como no feed (object-fit: cover, centro) */
+  const sc = Math.max(pw / im.naturalWidth, ph / im.naturalHeight), sw = pw / sc, sh = ph / sc;
+  c.imageSmoothingQuality = "high";
+  c.drawImage(im, (im.naturalWidth - sw) / 2, (im.naturalHeight - sh) / 2, sw, sh, px, py, pw, ph);
+  /* sepia, saturação, contraste e brilho (as mesmas fórmulas do filtro CSS) + pretos levemente levantados (mesma conta do "screen" do CSS) */
+  const id = c.getImageData(px, py, pw, ph), d = id.data, a = FILM.sepia, s = FILM.sat, k = FILM.contrast, b = FILM.bright, L = FILM.lift;
+  const cl = v => v < 0 ? 0 : v > 255 ? 255 : v, ia = 1 - a;
+  const sm = [.393 + .607 * ia, .769 - .769 * ia, .189 - .189 * ia, .349 - .349 * ia, .686 + .314 * ia, .168 - .168 * ia, .272 - .272 * ia, .534 - .534 * ia, .131 + .869 * ia];
+  const st = [.213 + .787 * s, .715 - .715 * s, .072 - .072 * s, .213 - .213 * s, .715 + .285 * s, .072 - .072 * s, .213 - .213 * s, .715 - .715 * s, .072 + .928 * s];
+  const o = 127.5 * (1 - k);
+  for (let i = 0; i < d.length; i += 4) {
+    let R = d[i], G = d[i + 1], B = d[i + 2], x, y, z;
+    x = cl(sm[0] * R + sm[1] * G + sm[2] * B); y = cl(sm[3] * R + sm[4] * G + sm[5] * B); z = cl(sm[6] * R + sm[7] * G + sm[8] * B);
+    R = cl(st[0] * x + st[1] * y + st[2] * z); G = cl(st[3] * x + st[4] * y + st[5] * z); B = cl(st[6] * x + st[7] * y + st[8] * z);
+    R = cl(R * k + o) * b; G = cl(G * k + o) * b; B = cl(B * k + o) * b;
+    d[i] = L[0] + cl(R) * (1 - L[0] / 255); d[i + 1] = L[1] + cl(G) * (1 - L[1] / 255); d[i + 2] = L[2] + cl(B) * (1 - L[2] / 255);
+  }
+  c.putImageData(id, px, py);
+  /* vinheta (elipse igual à do CSS) */
+  c.save(); c.beginPath(); c.rect(px, py, pw, ph); c.clip();
+  c.translate(px + pw / 2, py + ph * .45); c.scale(1.2 * pw, .95 * ph);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, "rgba(40,20,5,0)"); g.addColorStop(.55, "rgba(40,20,5,0)"); g.addColorStop(1, `rgba(40,20,5,${FILM.vig})`);
+  c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore();
+  /* grão (cinza aleatório em "overlay") */
+  const gs = 420, gc = document.createElement("canvas"); gc.width = gc.height = gs;
+  const gx = gc.getContext("2d"), gd = gx.createImageData(gs, gs);
+  for (let i = 0; i < gd.data.length; i += 4) { const v = cl(128 + ((Math.random() + Math.random() + Math.random()) - 1.5) * 95); gd.data[i] = gd.data[i + 1] = gd.data[i + 2] = v; gd.data[i + 3] = 255; }
+  gx.putImageData(gd, 0, 0);
+  c.save(); c.beginPath(); c.rect(px, py, pw, ph); c.clip();
+  c.globalCompositeOperation = "overlay"; c.globalAlpha = FILM.grain; c.imageSmoothingEnabled = true;
+  c.drawImage(gc, px, py, pw, ph); c.restore();
+  /* data: DD/MM/AA, 7 segmentos, canto inferior direito (mesmas proporções do CSS .stamp) */
+  const parts = stampParts(m);
+  if (parts) {
+    const fs = pw * .062; c.font = `${fs}px "DSEG7"`; c.textBaseline = "alphabetic";
+    const dw = c.measureText("0").width, sp = fs * .06, slw = fs * .34;
+    let tw = 0; parts.forEach((p, i) => { tw += p.length * (dw + sp) + (i < parts.length - 1 ? slw : 0); });
+    const x0 = px + pw - pw * .06 - tw, base = py + ph - ph * .05 - fs * .06;
+    const pass = (blur, col, alpha) => {
+      c.save(); c.globalAlpha = alpha; c.fillStyle = FILM.ink; c.strokeStyle = FILM.ink; c.shadowColor = col; c.shadowBlur = blur; c.lineCap = "round";
+      let x = x0;
+      parts.forEach((p, i) => {
+        for (const ch of p) { c.fillText(ch, x, base); x += dw + sp; }
+        if (i < parts.length - 1) {
+          c.save(); c.translate(x + slw / 2, base - fs * .45); c.rotate(19 * Math.PI / 180); c.lineWidth = fs * .06;
+          c.beginPath(); c.moveTo(0, -fs * .43); c.lineTo(0, fs * .43); c.stroke(); c.restore(); x += slw;
+        }
+      });
+      c.restore();
+    };
+    pass(fs * 1.0, "rgba(255,60,0,.9)", .5); pass(fs * .4, "rgba(255,70,10,.9)", .7); pass(fs * .1, "#ff9a4d", .95);
+  }
+  const blob = await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error("jpeg")), "image/jpeg", .92));
+  if (!blob || !blob.size) throw new Error("jpeg");
+  return new File([blob], `Us-${m.taken_at}-${String(n).padStart(3, "0")}.jpg`, { type: "image/jpeg", lastModified: m.shot_at ? new Date(m.shot_at).getTime() : Date.now() });
+}
+async function baixarFoto(m, n, filtro) {
+  if (filtro && m.kind === "photo") {
+    try { return await fotoRevelada(m, n); }
+    catch (e) { console.warn("filtro", e); const er = new Error("filtro"); er.filtro = true; throw er; }
+  }
   const r = await fetch(await urlAssinada(m.path)); if (!r.ok) throw new Error("download");
   const ext = (m.path.split(".").pop() || "jpg").toLowerCase();
   const type = { jpg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm" }[ext] || "image/jpeg";
   return new File([await r.blob()], `Us-${m.taken_at}-${String(n).padStart(3, "0")}.${ext}`, { type, lastModified: m.shot_at ? new Date(m.shot_at).getTime() : Date.now() });
 }
-function salvarFotos(rows) {
+function salvarFotos(rows, filtro = false) {
   rows = [...rows].sort((a, b) => a.taken_at.localeCompare(b.taken_at) || cmpShot(a, b));
   if (!rows.length) return;
-  if (isIos() && canShareFiles()) return salvarNoCelular(rows);
-  return baixarNoComputador(rows);
+  if (isIos() && canShareFiles()) return salvarNoCelular(rows, filtro);
+  return baixarNoComputador(rows, filtro);
 }
 /* iPhone: a janela de compartilhar só abre com um toque, então o lote é preparado antes e o toque só entrega */
-function salvarNoCelular(rows) {
+function salvarNoCelular(rows, filtro) {
   const lotes = []; for (let i = 0; i < rows.length; i += LOTE_SALVAR) lotes.push(rows.slice(i, i + LOTE_SALVAR));
-  const m = { i: 0, estado: "prep", files: [], aviso: "" };
+  const m = { i: 0, estado: "prep", files: [], aviso: "", errFiltro: false };
   const def = {
     model: m, focus: false,
     view: () => {
@@ -1911,7 +1994,7 @@ function salvarNoCelular(rows) {
       const lote = nlote > 1 ? `lote ${m.i + 1} de ${nlote}` : "";
       const intro = nlote > 1 ? `<p class="hint">Para não travar o iPhone, vão ${nlote} lotes de até ${LOTE_SALVAR} arquivos. Em cada um, toque em Salvar imagens.</p>` : `<p class="hint">Na janela que abrir, toque em Salvar imagens.</p>`;
       if (m.estado === "prep") return `${cab}${intro}<p class="hint"><b>Preparando ${lote || "as fotos"}…</b></p><button class="btn" disabled>Preparando…</button>`;
-      if (m.estado === "erro") return `${cab}<p class="msg err" role="alert">Não consegui baixar ${lote ? "este lote" : "a foto"}. Confira a internet e tente de novo.</p><button class="btn" data-s="tentar">Tentar de novo</button>`;
+      if (m.estado === "erro") return `${cab}<p class="msg err" role="alert">${m.errFiltro ? `Não consegui montar ${lote ? "este lote" : "a foto"} com o filtro. Nada foi salvo. Tente de novo.` : `Não consegui baixar ${lote ? "este lote" : "a foto"}. Confira a internet e tente de novo.`}</p><button class="btn" data-s="tentar">Tentar de novo</button>`;
       return `${cab}${intro}${m.aviso ? `<p class="hint">${esc(m.aviso)}</p>` : ""}<button class="btn" data-s="salvar">Salvar ${lote ? `${lote} (${plural(m.files.length, "arquivo", "arquivos")})` : "foto"}</button><button class="btn ghost" data-s="fim">Fechar</button>`;
     },
     on: {
@@ -1935,28 +2018,37 @@ function salvarNoCelular(rows) {
     try {
       const out = [], lote = lotes[m.i];
       for (let k = 0; k < lote.length; k += 4) {
-        out.push(...await Promise.all(lote.slice(k, k + 4).map((r, j) => baixarFoto(r, m.i * LOTE_SALVAR + k + j + 1))));
+        out.push(...await Promise.all(lote.slice(k, k + 4).map((r, j) => baixarFoto(r, m.i * LOTE_SALVAR + k + j + 1, filtro))));
         if (SH !== def) return;
       }
       m.files = out; m.estado = "pronto";
-    } catch (e) { console.warn("lote", e); m.estado = "erro"; }
+    } catch (e) { console.warn("lote", e); m.errFiltro = !!(e && e.filtro); m.estado = "erro"; }
     if (SH === def) drawSheet();
   }
   openSheet(def);
   preparar();
 }
 /* computador: baixa os arquivos um por um */
-async function baixarNoComputador(rows) {
+async function baixarNoComputador(rows, filtro) {
   progEl.hidden = false;
   try {
+    /* com filtro, monta tudo antes de baixar: se algo falhar, nada é salvo pela metade */
+    let prontos = null;
+    if (filtro) {
+      prontos = [];
+      for (let i = 0; i < rows.length; i++) {
+        progEl.innerHTML = `<div>Preparando ${i + 1} de ${rows.length}</div><div class="pb"><i style="width:${Math.round(i / rows.length * 100)}%"></i></div>`;
+        prontos.push(await baixarFoto(rows[i], i + 1, true));
+      }
+    }
     for (let i = 0; i < rows.length; i++) {
       progEl.innerHTML = `<div>Baixando ${i + 1} de ${rows.length}</div><div class="pb"><i style="width:${Math.round(i / rows.length * 100)}%"></i></div>`;
-      const f = await baixarFoto(rows[i], i + 1), u = URL.createObjectURL(f), a = document.createElement("a");
+      const f = prontos ? prontos[i] : await baixarFoto(rows[i], i + 1), u = URL.createObjectURL(f), a = document.createElement("a");
       a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(u), 20000); await sleep(350);
     }
     progEl.hidden = true; toast(rows.length === 1 ? "Foto baixada." : `${rows.length} fotos baixadas. Veja a pasta Downloads.`);
-  } catch (e) { progEl.innerHTML = `<div>Não consegui baixar tudo. Confira a internet e tente de novo.</div><button data-act="fecharprog">Entendi</button>`; }
+  } catch (e) { progEl.innerHTML = `<div>${e && e.filtro ? "Não consegui montar a foto com o filtro. Nada foi salvo. Tente de novo." : "Não consegui baixar tudo. Confira a internet e tente de novo."}</div><button data-act="fecharprog">Entendi</button>`; }
 }
 
 function openDayName(day) {
@@ -3032,7 +3124,7 @@ $("main").addEventListener("click", e => {
     novoalbum: () => openAlbumForm(null), "alb-edit": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openAlbumForm(t); }, "alb-capa": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openCapaPicker(t); }, "v-capa": () => { const m = findMedia(UI.viewer), t = m && S.trips.find(x => x.id === m.trip_id); if (t) openCapaAjuste(t, m); }, "trip-upload": tripUpload, "trip-pick": tripPick, "trip-del": deleteTrip, "alb-menu": openAlbumMenu,
     fecharpanel: () => closePanel(), fecharviewer: () => closeViewer(), fecharfeed: () => closeFeedList(),
     "v-prev": () => navViewer(-1), "v-next": () => navViewer(1),
-    "f-unfeed": () => toggleFeed(d.id), "f-edit": () => openEditMedia(d.id), "f-del": () => deleteMedia(d.id),
+    "f-unfeed": () => toggleFeed(d.id), "f-save": () => { const x = findMedia(d.id); if (x) salvarFotos([x], true); }, "f-edit": () => openEditMedia(d.id), "f-del": () => deleteMedia(d.id),
     "v-feed": () => toggleFeed(UI.viewer), "v-album": () => UI.viewer && openAlbumPicker([UI.viewer]),
     "v-edit": () => openEditMedia(), "v-del": () => deleteMedia(),
     "v-save": () => { const x = findMedia(UI.viewer); if (x) salvarFotos([x]); },

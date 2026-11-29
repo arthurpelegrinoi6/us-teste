@@ -1,11 +1,11 @@
 /* Guarda só os arquivos do próprio app. Nunca guarda respostas do Supabase, fontes ou fotos. */
-const VERSAO = "us-v22t2";
+const VERSAO = "us-v23t1";
 /* o nome do cache inclui a pasta do app: o app real e a cópia de teste (/us-teste/) moram no mesmo endereço-base
    e não podem apagar o cache um do outro */
 const ESCOPO = self.registration.scope;
 const CACHE = VERSAO + "|" + ESCOPO;
 const EH_TESTE = /\/us-teste\//.test(ESCOPO);
-const ARQUIVOS = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "fonts/DSEG7Classic-Bold.woff2"];
+const ARQUIVOS = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "fonts/DSEG7Classic-Italic.woff2"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
