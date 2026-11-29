@@ -80,6 +80,7 @@ const IC = {
   grip: '<path d="M5 9h14M5 15h14"/>', repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   edit: '<path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>', pinfill: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3Z" fill="currentColor"/><path d="M12 15v6"/>',
   album: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="m4 15.5 4.6-4.2 3.6 3.2 2.8-2.4 5 4.4"/><circle cx="15.5" cy="8.8" r="1.2"/>', download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
+  heartfill: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.2C19.5 15.4 12 20 12 20Z" fill="currentColor"/>',
   heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.2C19.5 15.4 12 20 12 20Z"/>', minus: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
   link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>', alarm: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5"/><path d="M4.5 5.5 7.5 3M19.5 5.5 16.5 3"/>', tcheck: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>'
 };
@@ -869,9 +870,26 @@ document.addEventListener("keydown", e => {
   else if (e.key === "ArrowLeft") { e.preventDefault(); navViewer(-1); }
 });
 
+/* tirar do feed pela barra: o coração esvazia na hora; se falhar, volta cheio */
+async function fTirar(id, btn) {
+  if (btn) { if (btn.dataset.wait) return; btn.dataset.wait = "1"; btn.classList.remove("heart-on"); btn.innerHTML = ic("heart", 25, 1.75); }
+  await toggleFeed(id);
+  const b = document.querySelector(`#feedlist [data-act="f-unfeed"][data-id="${id}"]`);
+  if (b) { delete b.dataset.wait; b.classList.add("heart-on"); b.innerHTML = ic("heartfill", 25, 1.75); }
+}
+/* salvar pela barra do post: o ícone fica ocupado até terminar (contra toque duplo) */
+const FSAVING = new Set();
+async function fSalvar(id) {
+  const x = findMedia(id); if (!x || FSAVING.has(id)) return;
+  FSAVING.add(id);
+  const marca = on => document.querySelectorAll(`#feedlist [data-act="f-save"][data-id="${id}"]`).forEach(b => { b.disabled = on; b.classList.toggle("busy", on); b.setAttribute("aria-busy", on ? "true" : "false"); });
+  marca(true);
+  try { await salvarFotos([x], true); await sleep(500); } finally { FSAVING.delete(id); marca(false); }
+}
 /* ---- feed aberto como no Instagram: todos os posts em lista, no post tocado ---- */
 const feedlist = $("feedlist");
 const feedPosts = () => S.media.filter(m => m.in_feed);
+const fb = (act, icon, label, id, cls = "") => `<button class="fb ${cls}" data-act="${act}" data-id="${id}" aria-label="${label}" title="${label}">${ic(icon, 25, 1.75)}</button>`;
 function postHTML(m, minis) {
   const trip = m.trip_id ? S.trips.find(t => t.id === m.trip_id) : null;
   const mediaEl = m.kind === "video"
@@ -880,7 +898,7 @@ function postHTML(m, minis) {
   return `<article class="fpost" data-fp="${m.id}">
     <div class="post-head"><span class="mini">${minis}</span><div><div class="who">${esc(coupleNames())}</div><div class="where">${esc(m.place || "")}</div></div></div>
     <div class="vmedia rev"><div class="print"><div class="ph">${mediaEl}${lifted}${m.kind === "video" ? "" : `<span class="stamp" aria-hidden="true">${stampTxt(m)}</span>`}</div></div></div>
-    <div class="vact"><button class="pbtn" data-act="f-unfeed" data-id="${m.id}">Tirar do feed</button><button class="pbtn" data-act="f-save" data-id="${m.id}">Salvar no celular</button><button class="pbtn" data-act="f-edit" data-id="${m.id}">Editar detalhes</button><button class="pbtn dng" data-act="f-del" data-id="${m.id}">Apagar</button></div>
+    <div class="fbar" role="toolbar" aria-label="Ações do post"><div class="fbar-l">${fb("f-unfeed", "heartfill", "Tirar do feed", m.id, "heart-on")}${fb("f-save", "download", "Salvar no celular", m.id)}${fb("f-edit", "edit", "Editar detalhes", m.id)}</div>${fb("f-del", "trash", "Apagar", m.id)}</div>
     <div class="post-body">${m.caption ? `<b>${esc(coupleNames())}</b> ${esc(m.caption)}` : `<span style="color:var(--ink-2)">Sem legenda.</span>`}
       <div class="date">${esc(fmtLong(m.taken_at))}${m.place ? ` · ${esc(m.place)}` : ""}${trip ? ` · álbum ${esc(trip.name)}` : ""}</div></div></article>`;
 }
@@ -3124,7 +3142,7 @@ $("main").addEventListener("click", e => {
     novoalbum: () => openAlbumForm(null), "alb-edit": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openAlbumForm(t); }, "alb-capa": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openCapaPicker(t); }, "v-capa": () => { const m = findMedia(UI.viewer), t = m && S.trips.find(x => x.id === m.trip_id); if (t) openCapaAjuste(t, m); }, "trip-upload": tripUpload, "trip-pick": tripPick, "trip-del": deleteTrip, "alb-menu": openAlbumMenu,
     fecharpanel: () => closePanel(), fecharviewer: () => closeViewer(), fecharfeed: () => closeFeedList(),
     "v-prev": () => navViewer(-1), "v-next": () => navViewer(1),
-    "f-unfeed": () => toggleFeed(d.id), "f-save": () => { const x = findMedia(d.id); if (x) salvarFotos([x], true); }, "f-edit": () => openEditMedia(d.id), "f-del": () => deleteMedia(d.id),
+    "f-unfeed": () => fTirar(d.id, t), "f-save": () => fSalvar(d.id), "f-edit": () => openEditMedia(d.id), "f-del": () => deleteMedia(d.id),
     "v-feed": () => toggleFeed(UI.viewer), "v-album": () => UI.viewer && openAlbumPicker([UI.viewer]),
     "v-edit": () => openEditMedia(), "v-del": () => deleteMedia(),
     "v-save": () => { const x = findMedia(UI.viewer); if (x) salvarFotos([x]); },

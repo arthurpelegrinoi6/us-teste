@@ -713,3 +713,18 @@ a.song-line:active .go{opacity:.7}
 .alb-more{flex:none;width:44px;height:44px;margin:2px 8px 0 0;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
 .alb-more:active{background:var(--line)}
 .lopt.dng,.lopt.dng em{color:var(--red)}
+
+/* barra de ícones do post aberto do feed (us-v24) */
+.fbar{display:flex;align-items:center;justify-content:space-between;padding:2px 6px 0}
+.fbar-l{display:flex;align-items:center;gap:2px}
+.fb{appearance:none;border:0;background:none;color:var(--ink,#4a1a2a);width:46px;height:46px;display:grid;place-items:center;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .15s,opacity .15s}
+.fb:active{transform:scale(.88)}
+.fb:focus-visible{outline:2px solid var(--red);outline-offset:-4px}
+.fb.heart-on{color:var(--red)}
+.fb.heart-on.pop svg{animation:fbpop .4s ease}
+@keyframes fbpop{0%{transform:scale(1)}40%{transform:scale(.6)}100%{transform:scale(1)}}
+.fb.busy,.fb:disabled{opacity:.4;pointer-events:none}
+.fb.busy svg{animation:fbbusy .9s ease-in-out infinite}
+@keyframes fbbusy{50%{transform:translateY(3px)}}
+.fpost .post-body{padding-top:2px}
+@media (prefers-reduced-motion:reduce){.fb.busy svg,.fb.heart-on.pop svg{animation:none}}
