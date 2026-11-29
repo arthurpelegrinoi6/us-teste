@@ -674,12 +674,21 @@ function compartBody() {
     : `<p class="cp-info">Some ${COMPART_DIAS} dias depois do envio. O que ficar num álbum ou no feed nunca some.</p><div class="bar-actions"><button class="pbtn" data-act="p-salvar-todas">Salvar tudo no celular</button></div>`;
   return `${topo}${grupos}<div style="height:${sel ? 130 : 16}px"></div>`;
 }
+/* capa do álbum: a foto escolhida (se ainda estiver no álbum) com o enquadramento salvo; senão a primeira foto, como sempre foi.
+   As colunas vêm do 018: se o banco ainda não as tem, a linha do álbum não traz cover_media_id e as opções de capa ficam escondidas. */
+const capaOK = t => !!t && "cover_media_id" in t;
+const clamp100 = v => Math.max(0, Math.min(100, Number.isFinite(+v) ? +v : 50));
+function capaDe(t) {
+  const fotos = tripMedia(t.id).filter(m => m.kind === "photo");
+  const esc_ = capaOK(t) && t.cover_media_id ? fotos.find(m => m.id === t.cover_media_id) : null;
+  return esc_ ? { m: esc_, x: clamp100(t.cover_x), y: clamp100(t.cover_y), escolhida: true } : { m: fotos[0] || null, x: 50, y: 50, escolhida: false };
+}
 function albunsBody() {
   const trips = [...S.trips].sort((a, b) => String(b.start_date || "").localeCompare(String(a.start_date || "")) || String(b.created_at).localeCompare(String(a.created_at)));
   const cards = trips.map(t => {
-    const ms = tripMedia(t.id), first = ms.find(m => m.kind === "photo");
+    const ms = tripMedia(t.id), cp = capaDe(t), first = cp.m;
     const sub = t.start_date || t.end_date ? rangeLabel(t.start_date, t.end_date) : plural(ms.length, "item", "itens");
-    return `<button class="album" data-trip="${t.id}"><div class="cv ${first ? "" : "ph"}">${first ? imgTag(first.thumb_path || first.path, "", 'loading="lazy"') : ic("album", 30, 1.8)}<span class="cnt">${ms.length ? fmtN(ms.length) : "vazio"}</span></div><b>${esc(t.name)}</b><span>${esc(sub)}</span></button>`;
+    return `<button class="album" data-trip="${t.id}"><div class="cv ${first ? "" : "ph"}">${first ? imgTag(first.thumb_path || first.path, "", `loading="lazy"${cp.escolhida ? ` style="object-position:${cp.x}% ${cp.y}%"` : ""}`) : ic("album", 30, 1.8)}<span class="cnt">${ms.length ? fmtN(ms.length) : "vazio"}</span></div><b>${esc(t.name)}</b><span>${esc(sub)}</span></button>`;
   }).join("");
   return `<div class="albums"><button class="album new" data-act="novoalbum" aria-label="Novo álbum"><div class="cv">${ic("plus", 26)}<span style="display:block;margin-top:4px;position:absolute;bottom:14px">Novo álbum</span></div></button>${cards}</div>`
     + (trips.length ? "" : `<p class="none" style="padding:0 16px">Álbum é onde ficam as fotos e vídeos que vocês querem guardar para sempre. Crie um e jogue nele as preferidas do Compartilhamento.</p>`);
@@ -707,7 +716,7 @@ function renderPanel() {
   const acoes = sel
     ? `<p class="cp-info" style="margin-top:12px">Toque ou arraste o dedo sobre as fotos e vídeos para marcar.</p>`
     : `<div class="bar-actions"><button class="pbtn red" data-act="trip-upload">Enviar fotos</button><button class="pbtn" data-act="trip-pick">Juntar das já enviadas</button></div>
-       <div class="bar-actions"><button class="pbtn" data-act="alb-edit">Renomear</button><button class="pbtn dng" data-act="trip-del">Apagar álbum</button></div>`;
+       <div class="bar-actions"><button class="pbtn" data-act="alb-edit">Renomear</button>${capaOK(t) && list.some(m => m.kind === "photo") ? `<button class="pbtn" data-act="alb-capa">Trocar capa</button>` : ""}<button class="pbtn dng" data-act="trip-del">Apagar álbum</button></div>`;
   panel.innerHTML = `<div class="appbar"><button class="back" data-act="fecharpanel" aria-label="Voltar">${ic("back", 22)}Fotos</button><span class="acts">${sel ? `<button class="appbtn" data-act="s-cancelar">Cancelar</button>` : list.length ? `<button class="appbtn sel" data-act="s-escolher">Selecionar</button>` : ""}</span></div>
     <h1 class="big-title">${esc(t.name)}</h1><p class="sub-title">${esc(datas)}${plural(list.length, "item", "itens")} · nunca somem</p>${acoes}
     ${list.length ? `<div class="pgrid" style="margin-top:14px">${list.map(m => selTile(m, sel)).join("")}</div>` : `<p class="none" style="padding:12px 16px">Nenhuma foto neste álbum ainda. Envie novas ou junte as que estão no Compartilhamento.</p>`}
@@ -723,10 +732,13 @@ function drawSelbar() {
   const el = $("selbar"); if (!el) return;
   const ctx = !UI.sel ? null : UI.panel && UI.panel.type === "trip" ? "album" : (!UI.panel && UI.tab === "fotos" && UI.seg === "comp" ? "comp" : null);
   if (!ctx) { el.hidden = true; el.innerHTML = ""; return; }
-  const n = UI.sel.size, dis = n ? "" : "disabled";
+  const bz = UI.busy, n = UI.sel.size, dis = n && !bz ? "" : "disabled";
   const b = (act, icn, txt, cls = "") => `<button class="sb ${cls}" data-act="${act}" ${dis}>${ic(icn, 21, 1.9)}<span>${txt}</span></button>`;
   el.hidden = false;
-  el.innerHTML = `<div class="sb-top"><span class="sb-n">${n ? plural(n, "escolhida", "escolhidas") : "Nada escolhido"}</span><button class="link-sm" data-act="s-todas">${n && n === ctxIds().length ? "Desmarcar todos" : "Marcar todos"}</button><button class="link-sm" data-act="s-cancelar">Cancelar</button></div>
+  const topo = bz
+    ? `<div class="sb-top busy-top" role="status" aria-live="polite"><span class="sb-n">${esc(busyLinha(bz))}</span></div>${busyBar(bz)}`
+    : `<div class="sb-top"><span class="sb-n">${n ? plural(n, "escolhida", "escolhidas") : "Nada escolhido"}</span><button class="link-sm" data-act="s-todas">${n && n === ctxIds().length ? "Desmarcar todos" : "Marcar todos"}</button><button class="link-sm" data-act="s-cancelar">Cancelar</button></div>`;
+  el.innerHTML = `${topo}
     <div class="sb-btns">${b("s-album", "album", "Mover para álbum")}${b("s-salvar", "download", "Salvar no celular")}${b("s-feed", "heart", "Pôr no feed")}${ctx === "album" ? b("s-tirar", "minus", "Tirar do álbum") : ""}${b("s-apagar", "trash", "Apagar", "dng")}</div>`;
 }
 const ctxIds = () => (UI.panel && UI.panel.type === "trip" ? tripMedia(UI.panel.id) : compartDias().flatMap(d => d.list)).map(m => m.id);
@@ -739,7 +751,7 @@ function syncSel() {
   document.querySelectorAll("#view [data-pday]").forEach(b => { const ids = porDia.get(b.dataset.pday) || []; b.textContent = ids.length && ids.every(i => sel.has(i)) ? "Desmarcar o dia" : "Marcar o dia"; });
   drawSelbar();
 }
-function toggleSel(id) { if (!UI.sel) return; UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); syncSel(); }
+function toggleSel(id) { if (!UI.sel || UI.busy) return; UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); syncSel(); }
 /* arrastar o dedo (ou o mouse) por cima das miniaturas marca várias, como no app Fotos do iPhone */
 let DS = null, SWALLOW = false;
 function dsApply(id) {
@@ -771,7 +783,7 @@ function dsEnd() {
   if (d.active) { SWALLOW = true; setTimeout(() => { SWALLOW = false; }, 120); syncSel(); }
 }
 [view, panel].forEach(host => host.addEventListener("pointerdown", e => {
-  if (!UI.sel || (e.pointerType === "mouse" && e.button !== 0)) return;
+  if (!UI.sel || UI.busy || (e.pointerType === "mouse" && e.button !== 0)) return;
   const t = e.target.closest(".ptile"); if (!t) return;
   DS = { pid: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, id: t.dataset.pm, host, active: false, mode: null, raf: 0 };
 }));
@@ -814,6 +826,7 @@ function renderViewer() {
     <div class="vact">
       <button class="pbtn ${m.in_feed ? "" : "red"}" data-act="v-feed">${m.in_feed ? "Tirar do feed" : "Pôr no feed"}</button>
       <button class="pbtn" data-act="v-album">${trip ? "Mudar de álbum" : "Pôr num álbum"}</button>
+      ${trip && m.kind === "photo" && capaOK(trip) ? `<button class="pbtn" data-act="v-capa">${capaDe(trip).m === m && capaDe(trip).escolhida ? "Ajustar a capa" : "Usar como capa"}</button>` : ""}
       <button class="pbtn" data-act="v-save">Salvar no celular</button>
       <button class="pbtn" data-act="v-edit">Editar detalhes</button>
       <button class="pbtn dng" data-act="v-del">Apagar</button>
@@ -1327,7 +1340,7 @@ function calHTML() {
 /* ============ janela de baixo (sheet) ============ */
 const sheetEl = $("sheet"), scrimEl = $("scrim");
 let SH = null, SHSTACK = [];
-function drawSheet() { if (!SH) return; sheetEl.innerHTML = `<div class="grab"></div>${SH.view(SH.model)}`; hydrate(); }
+function drawSheet() { if (!SH) return; sheetEl.innerHTML = `<div class="grab"></div>${SH.busy ? busyHTML(SH.busy) : SH.view(SH.model)}`; hydrate(); }
 function openSheet(def, push) {
   if (push && SH) SHSTACK.push(SH); else if (!push) SHSTACK = [];
   def.model = def.model || {}; SH = def; drawSheet();
@@ -1335,11 +1348,12 @@ function openSheet(def, push) {
   const f = sheetEl.querySelector("input:not([type=hidden]),textarea");
   if (f && def.focus !== false) setTimeout(() => f.focus({ preventScroll: true }), 380);
 }
-function closeSheet() { const gd = GC.dirty; GC.dirty = false; if (gd) setTimeout(() => { if (UI.tab === "cal" && S.couple) { gcLoad(); render(true); } }, 0); SH = null; SHSTACK = []; sheetEl.classList.remove("on"); scrimEl.classList.remove("on"); const sh = $("shell"); if (sh) { sh.scrollTop = 0; sh.scrollLeft = 0; } }
+function closeSheet() { if (SH && SH.busy) return; const gd = GC.dirty; GC.dirty = false; if (gd) setTimeout(() => { if (UI.tab === "cal" && S.couple) { gcLoad(); render(true); } }, 0); SH = null; SHSTACK = []; sheetEl.classList.remove("on"); scrimEl.classList.remove("on"); const sh = $("shell"); if (sh) { sh.scrollTop = 0; sh.scrollLeft = 0; } }
 function sheetBack() { const p = SHSTACK.pop(); if (p) { SH = p; drawSheet(); } else closeSheet(); }
 scrimEl.addEventListener("click", closeSheet);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && SH) closeSheet(); });
 sheetEl.addEventListener("click", async e => {
+  if (SH && SH.busy) { e.preventDefault(); return; }   /* trabalhando: a janela trava contra toque duplo */
   const t = e.target.closest("[data-s]"); if (!t || !SH) return;
   const h = SH.on && SH.on[t.dataset.s]; if (!h) return;
   e.preventDefault();
@@ -1354,7 +1368,7 @@ sheetEl.addEventListener("input", sheetField);
 sheetEl.addEventListener("change", sheetField);
 sheetEl.addEventListener("submit", async e => {
   const f = e.target.closest("form"); if (!f || !SH) return;
-  e.preventDefault();
+  e.preventDefault(); if (SH.busy) return;
   const h = SH.on && SH.on.submit; if (!h) return;
   await guard(f.querySelector("[type=submit]"), () => h(f));
 });
@@ -1591,10 +1605,8 @@ function openNewPost() {
     title: "Novo post", hint: "Escolha as fotos e vídeos que vão para o feed. Cada um vira um post.", multi: true, extra: true, okLabel: "Pôr no feed",
     exclude: x => x.in_feed, emptyText: "Todas as fotos já estão no feed. Envie novas para postar.",
     onDone: async (ids, m) => {
-      const patch = { in_feed: true }; if (m.caption.trim()) patch.caption = m.caption.trim(); if (m.place.trim()) patch.place = m.place.trim();
-      const rows = await q(sb.from("media").update(patch).in("id", ids).select());
-      rows.forEach(placeRow);
-      closeSheet(); refreshViews(); toast(rows.length === 1 ? "Post publicado no feed." : `${rows.length} posts no feed.`);
+      const extra = {}; if (m.caption.trim()) extra.caption = m.caption.trim(); if (m.place.trim()) extra.place = m.place.trim();
+      await porNoFeed(ids, extra, n => n === 1 ? "Post publicado no feed." : `${n} posts no feed.`);
     },
     onUpload: async (files, m) => {
       closeSheet();
@@ -1654,10 +1666,13 @@ const PARALELO = 3, LOTE_SALVAR = 20, MAX_FULL = 3000, Q_FULL = 0.85, MAX_THUMB 
 const findMedia = id => S.media.find(x => x.id === id) || null;
 const cmpShot = (a, b) => String(a.shot_at || a.created_at).localeCompare(String(b.shot_at || b.created_at)) || a.id.localeCompare(b.id);
 /* põe a linha (nova ou mudada) no lugar certo da lista */
-function placeRow(r) {
-  S.media = S.media.filter(x => x.id !== r.id); S.media.push(r);
+function placeRows(rs) {
+  if (!rs.length) return;
+  const ids = new Set(rs.map(r => r.id));
+  S.media = S.media.filter(x => !ids.has(x.id)).concat(rs);
   S.media.sort((a, b) => b.taken_at.localeCompare(a.taken_at) || String(b.created_at).localeCompare(String(a.created_at)));
 }
+const placeRow = r => placeRows([r]);
 const diasRestantes = m => Math.max(0, Math.ceil((new Date(m.expires_at) - Date.now()) / 864e5));
 const quando = d => d <= 0 ? "hoje" : d === 1 ? "amanhã" : `em ${d} dias`;
 function dayLabel(day) {
@@ -1967,24 +1982,98 @@ function openDayName(day) {
   }
 }
 const chunks = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
-async function porNoFeed(ids) {
+
+/* ---- ações em massa (mover, pôr no feed, tirar do álbum, apagar): resposta na hora, lotes em paralelo, progresso e parada limpa ----
+   Antes: um lote de cada vez, sem nenhum sinal na tela até o fim, e a grade era refeita a cada lote. Agora: o toque já mostra
+   "trabalhando" (na janela aberta ou na barra de baixo), vários lotes seguem juntos, a tela é refeita uma vez só no fim e,
+   se algo falhar, o que já passou fica salvo e o resto continua marcado para tentar de novo. */
+const LOTE_MASSA = 30, PARALELO_MASSA = 4;
+const busyLinha = b => b.total > LOTE_MASSA ? `${b.verbo} ${Math.min(b.n, b.total)} de ${b.total}…` : `${b.verbo}${b.total > 1 ? ` ${b.total} itens` : ""}…`;
+const busyPct = b => b.total > LOTE_MASSA ? Math.round(Math.min(b.n, b.total) / b.total * 100) : null;
+const busyBar = b => { const pct = busyPct(b); return `<div class="pb${pct === null ? " ind" : ""}"><i${pct === null ? "" : ` style="width:${pct}%"`}></i></div>`; };
+function busyHTML(b) {
+  return `<div class="busy" role="status" aria-live="polite"><h3>${esc(b.titulo)}</h3><p class="busy-n">${esc(busyLinha(b))}</p>${busyBar(b)}<p class="hint">Pode esperar aqui. Não precisa tocar em nada.</p></div>`;
+}
+function busyDraw() {
+  const b = UI.busy; if (!b) return;
+  if (SH && SH.busy) {
+    const el = sheetEl.querySelector(".busy");
+    if (el) { el.querySelector(".busy-n").textContent = busyLinha(b); const i = el.querySelector(".pb i"), pct = busyPct(b); if (i && pct !== null) i.style.width = pct + "%"; } else drawSheet();
+  } else drawSelbar();
+}
+function setBusy(b) {
+  UI.busy = b;
+  if (SH) { SH.busy = b; if (b) drawSheet(); }
+  drawSelbar();
+  if (b) busyDraw();
+}
+/* roda `fazer(grupo)` (devolve as linhas) em lotes, até PARALELO_MASSA ao mesmo tempo; para de pegar lote novo no primeiro erro */
+async function emLotes(ids, fazer, onProg) {
+  const grupos = chunks(ids, LOTE_MASSA), linhas = [], feitos = []; let erro = null, prox = 0;
+  const um = async () => {
+    while (!erro && prox < grupos.length) {
+      const g = grupos[prox++];
+      try {
+        let r; try { r = await fazer(g); } catch (e) { if (!isNet(e)) throw e; await sleep(700); r = await fazer(g); }   /* uma segunda chance só para falha de conexão */
+        linhas.push(...r); feitos.push(...g); onProg(feitos.length);
+      } catch (e) { erro = erro || e; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALELO_MASSA, grupos.length) }, um));
+  return { linhas, feitos, erro };
+}
+/* o: { ids, titulo, verbo, fazer(grupo), aplicar(linhas, feitosIds), fim(linhas), tentar(idsQueFaltam), oque } */
+async function massa(o) {
+  if (UI.busy || !o.ids.length) return;
+  setBusy({ titulo: o.titulo, verbo: o.verbo, n: 0, total: o.ids.length });
+  let r;
+  try { r = await emLotes(o.ids, o.fazer, n => { UI.busy.n = n; busyDraw(); }); }
+  catch (e) { r = { linhas: [], feitos: [], erro: e }; }
+  o.aplicar(r.linhas, new Set(r.feitos));
+  const feitosSet = new Set(r.feitos), falta = o.ids.filter(id => !feitosSet.has(id));
+  if (UI.sel) UI.sel = r.erro && falta.length ? new Set(falta) : null;
+  setBusy(null);
+  if (SH) closeSheet();
+  refreshViews();
+  if (!r.erro) { o.fim(r.linhas); return; }
+  const txt = r.feitos.length
+    ? `${o.oque} ${r.feitos.length} de ${o.ids.length}. ${isNet(r.erro) ? "A conexão falhou." : "Algo deu errado."} Os ${falta.length} que faltaram continuam marcados.`
+    : `Nada foi feito. ${isNet(r.erro) ? "Sem conexão. Confira a internet." : "Algo deu errado."} Tudo continua como estava.`;
+  openSheet({
+    focus: false,
+    view: () => `<h3>Não deu para terminar</h3><p class="hint">${esc(txt)}</p><button class="btn" data-s="de-novo">Tentar de novo</button><button class="btn ghost" data-s="fechar">Fechar</button>`,
+    on: { "de-novo": () => { closeSheet(); return o.tentar(falta); }, fechar: () => closeSheet() }
+  });
+}
+async function porNoFeed(ids, extra, msgFim) {
   const alvo = ids.map(findMedia).filter(x => x && !x.in_feed).map(x => x.id);
   if (!alvo.length) { UI.sel = null; refreshViews(); toast("Já estão no feed."); return; }
-  const rows = [];
-  for (const c of chunks(alvo, 50)) rows.push(...await q(sb.from("media").update({ in_feed: true }).in("id", c).select()));
-  rows.forEach(placeRow);
-  UI.sel = null; refreshViews();
-  toast(rows.length === 1 ? "Foi para o feed. Lá não some." : `${rows.length} itens no feed. Lá não somem.`);
+  const patch = Object.assign({ in_feed: true }, extra || {});
+  return massa({
+    ids: alvo, titulo: "Pondo no feed", verbo: "Pondo no feed", oque: "Foram para o feed",
+    fazer: g => q(sb.from("media").update(patch).in("id", g).select()),
+    aplicar: rows => placeRows(rows),
+    fim: rows => toast(msgFim ? msgFim(rows.length) : rows.length === 1 ? "Foi para o feed. Lá não some." : `${rows.length} itens no feed. Lá não somem.`),
+    tentar: falta => porNoFeed(falta, extra, msgFim)
+  });
 }
 function apagarFotos(ids) {
   const rows = ids.map(findMedia).filter(Boolean);
   askConfirm(rows.length === 1 ? "Apagar este item?" : `Apagar ${rows.length} itens?`, "Somem para os dois e não dá para desfazer.", "Apagar", async () => {
-    for (const c of chunks(rows.map(r => r.id), 50)) await q(sb.from("media").delete().in("id", c));
-    const paths = rows.flatMap(r => [r.path, r.thumb_path]).filter(Boolean);
-    for (const c of chunks(paths, 100)) sb.storage.from("media").remove(c).catch(() => { });
-    const gone = new Set(rows.map(r => r.id));
-    S.media = S.media.filter(x => !gone.has(x.id));
-    UI.sel = null; closeSheet(); if (UI.viewer && gone.has(UI.viewer)) closeViewer(); refreshViews(); toast("Apagado.");
+    const porId = new Map(rows.map(r => [r.id, r]));
+    await massa({
+      ids: rows.map(r => r.id), titulo: "Apagando", verbo: "Apagando", oque: "Foram apagados",
+      fazer: async g => { await q(sb.from("media").delete().in("id", g)); return g.map(id => ({ id })); },
+      aplicar: (_l, feitos) => {
+        const gone = rows.filter(r => feitos.has(r.id));
+        const paths = gone.flatMap(r => [r.path, r.thumb_path]).filter(Boolean);
+        for (const c of chunks(paths, 100)) sb.storage.from("media").remove(c).catch(() => { });
+        S.media = S.media.filter(x => !feitos.has(x.id));
+        if (UI.viewer && feitos.has(UI.viewer)) closeViewer();
+      },
+      fim: () => toast("Apagado."),
+      tentar: falta => apagarFotos(falta.filter(id => porId.has(id)))
+    });
   });
 }
 
@@ -2018,22 +2107,25 @@ function openAlbumForm(t, o = {}) {
   }, !!o.push);
 }
 async function moverParaAlbum(ids, tripId) {
-  const rows = [];
-  for (const c of chunks(ids, 50)) rows.push(...await q(sb.from("media").update({ trip_id: tripId }).in("id", c).select()));
-  rows.forEach(placeRow);
-  UI.sel = null; refreshViews();
   const t = S.trips.find(x => x.id === tripId);
-  toast(`${contaItens(rows)} no álbum${t ? " " + t.name : ""}. Lá não somem.`);
+  return massa({
+    ids, titulo: t ? `Movendo para ${t.name}` : "Movendo para o álbum", verbo: "Movendo", oque: "Foram para o álbum",
+    fazer: g => q(sb.from("media").update({ trip_id: tripId }).in("id", g).select()),
+    aplicar: rows => placeRows(rows),
+    fim: rows => toast(`${contaItens(rows)} no álbum${t ? " " + t.name : ""}. Lá não somem.`),
+    tentar: falta => moverParaAlbum(falta, tripId)
+  });
 }
 async function tirarDoAlbum(ids) {
   const alvo = ids.map(findMedia).filter(x => x && x.trip_id).map(x => x.id);
   if (!alvo.length) { UI.sel = null; refreshViews(); toast("Isso não está em nenhum álbum."); return; }
-  const rows = [];
-  for (const c of chunks(alvo, 50)) rows.push(...await q(sb.from("media").update({ trip_id: null }).in("id", c).select()));
-  rows.forEach(placeRow);
-  UI.sel = null; refreshViews();
-  const volta = rows.filter(r => r.expires_at).length;
-  toast(volta ? `Voltou para o Compartilhamento, com ${COMPART_DIAS} dias.` : "Saiu do álbum. Continua no feed.");
+  return massa({
+    ids: alvo, titulo: "Tirando do álbum", verbo: "Tirando do álbum", oque: "Saíram do álbum",
+    fazer: g => q(sb.from("media").update({ trip_id: null }).in("id", g).select()),
+    aplicar: rows => placeRows(rows),
+    fim: rows => { const volta = rows.filter(r => r.expires_at).length; toast(volta ? `Voltou para o Compartilhamento, com ${COMPART_DIAS} dias.` : "Saiu do álbum. Continua no feed."); },
+    tentar: falta => tirarDoAlbum(falta)
+  });
 }
 /* escolher o álbum (ou criar um) para um ou vários itens */
 function openAlbumPicker(ids) {
@@ -2046,13 +2138,60 @@ function openAlbumPicker(ids) {
       <div class="lopts">${trips().map(t => `<button class="lopt" data-s="alb" data-id="${t.id}"><span>${esc(t.name)}</span><em>${t.id === aqui ? "está aqui" : plural(tripMedia(t.id).length, "item", "itens")}</em></button>`).join("")}<button class="lopt" data-s="novo"><span>Novo álbum</span><em>${ic("plus", 18, 2.2)}</em></button></div>
       ${algum ? '<button class="btn ghost" data-s="tirar">Tirar do álbum</button>' : ""}<button class="btn ghost" data-s="no">Cancelar</button>`,
     on: {
-      alb: async t => { const id = t.dataset.id; if (rows.every(r => r.trip_id === id)) { closeSheet(); toast("Já está neste álbum."); return; } await moverParaAlbum(ids, id); closeSheet(); },
+      alb: async t => { const id = t.dataset.id; if (rows.every(r => r.trip_id === id)) { closeSheet(); toast("Já está neste álbum."); return; } await moverParaAlbum(ids, id); },
       novo: () => openAlbumForm(null, { push: true, onCreated: async tr => { await moverParaAlbum(ids, tr.id); } }),
-      tirar: async () => { await tirarDoAlbum(ids); closeSheet(); },
+      tirar: async () => { await tirarDoAlbum(ids); },
       no: () => closeSheet()
     }
   });
 }
+/* capa: 1) tocar na foto do álbum  2) arrastar a foto dentro do quadro da capa  3) salvar */
+function openCapaPicker(t) {
+  const fotos = tripMedia(t.id).filter(m => m.kind === "photo");
+  openSheet({
+    focus: false,
+    view: () => `<h3>Trocar capa</h3><p class="hint">Toque na foto que vai ser a capa de ${esc(t.name)}.</p>
+      ${fotos.length ? `<div class="picker" role="group" aria-label="Fotos do álbum">${fotos.map(x => `<button type="button" class="pick" data-s="foto" data-id="${x.id}" aria-label="Foto de ${esc(fmtShort(x.taken_at))}">${imgTag(x.thumb_path || x.path, "", 'loading="lazy"')}</button>`).join("")}</div>` : `<p class="none">Este álbum ainda não tem fotos.</p>`}
+      <button class="btn ghost" data-s="no">Cancelar</button>`,
+    on: { foto: b => { const x = findMedia(b.dataset.id); if (x) openCapaAjuste(t, x, true); }, no: () => closeSheet() }
+  });
+}
+function openCapaAjuste(t, m, push) {
+  const atual = capaDe(t), igual = atual.escolhida && atual.m.id === m.id;
+  const st = { capa: true, x: igual ? atual.x : 50, y: igual ? atual.y : 50 };
+  openSheet({
+    model: st, focus: false,
+    view: () => `<h3>Ajustar a capa</h3><p class="hint">Arraste a foto para escolher o que aparece no quadrado.</p>
+      <div class="cframe" id="cframe" role="img" aria-label="Capa do álbum. Arraste para ajustar.">${imgTag(m.thumb_path || m.path, "", `draggable="false" style="object-position:${st.x}% ${st.y}%"`)}<span class="cgrid" aria-hidden="true"></span></div>
+      <button class="btn" data-s="salvar">Salvar capa</button><button class="btn ghost" data-s="no">Cancelar</button>`,
+    on: {
+      salvar: async () => {
+        const r = await q(sb.from("trips").update({ cover_media_id: m.id, cover_x: Math.round(st.x * 10) / 10, cover_y: Math.round(st.y * 10) / 10 }).eq("id", t.id).select().single());
+        Object.assign(t, r); closeSheet(); refreshViews(); toast("Capa atualizada.");
+      },
+      no: () => closeSheet()
+    }
+  }, !!push);
+}
+/* arrastar a foto dentro do quadro (dedo ou mouse): mover a foto para a direita mostra mais da esquerda dela */
+let CF = null;
+sheetEl.addEventListener("pointerdown", e => {
+  const fr = e.target.closest && e.target.closest("#cframe"); if (!fr || !SH || !SH.model || !SH.model.capa || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const img = fr.querySelector("img"); if (!img || !img.naturalWidth) return;
+  const r = fr.getBoundingClientRect(), esc2 = Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight);
+  CF = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mx: SH.model.x, my: SH.model.y, ox: img.naturalWidth * esc2 - r.width, oy: img.naturalHeight * esc2 - r.height, img, st: SH.model };
+  try { fr.setPointerCapture(e.pointerId); } catch (_) { }
+  fr.classList.add("drag"); e.preventDefault();
+});
+sheetEl.addEventListener("pointermove", e => {
+  if (!CF || e.pointerId !== CF.id) return;
+  const dx = e.clientX - CF.x0, dy = e.clientY - CF.y0;
+  if (CF.ox > 0.5) CF.st.x = clamp100(CF.mx - dx / CF.ox * 100);
+  if (CF.oy > 0.5) CF.st.y = clamp100(CF.my - dy / CF.oy * 100);
+  CF.img.style.objectPosition = `${CF.st.x}% ${CF.st.y}%`;
+});
+const cfFim = e => { if (CF && e.pointerId === CF.id) { const fr = sheetEl.querySelector("#cframe"); if (fr) fr.classList.remove("drag"); CF = null; } };
+sheetEl.addEventListener("pointerup", cfFim); sheetEl.addEventListener("pointercancel", cfFim);
 function tripUpload() {
   const t = UI.panel && UI.panel.type === "trip" ? UI.panel.id : null; if (!t) return;
   pickFiles(ACCEPT_ALL, true, async files => { await uploadFiles(files, { trip_id: t }); });
@@ -2062,7 +2201,7 @@ function tripPick() {
   openPicker({
     title: "Juntar ao álbum", hint: "Escolha as fotos e vídeos que ainda não estão em nenhum álbum.", multi: true, okLabel: "Adicionar ao álbum",
     exclude: x => !!x.trip_id, emptyText: "Tudo o que foi enviado já está em álbuns.",
-    onDone: async ids => { await moverParaAlbum(ids, tid); closeSheet(); },
+    onDone: async ids => { await moverParaAlbum(ids, tid); },
     onUpload: async files => { closeSheet(); await uploadFiles(files, { trip_id: tid }); }
   });
 }
@@ -2850,6 +2989,7 @@ $("main").addEventListener("click", e => {
   if (d.pday) {
     const lista = compart().filter(m => m.taken_at === d.pday);
     if (!UI.sel) return salvarFotos(lista);
+    if (UI.busy) return;
     const todas = lista.every(m => UI.sel.has(m.id));
     lista.forEach(m => todas ? UI.sel.delete(m.id) : UI.sel.add(m.id)); return syncSel();
   }
@@ -2872,7 +3012,7 @@ $("main").addEventListener("click", e => {
   }
   const A = {
     editar: openProfile, novo: openNewPost, capa: () => openCoverPicker(false), copiar: copyCode, subir: pedirEnvio,
-    novoalbum: () => openAlbumForm(null), "alb-edit": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openAlbumForm(t); }, "trip-upload": tripUpload, "trip-pick": tripPick, "trip-del": deleteTrip,
+    novoalbum: () => openAlbumForm(null), "alb-edit": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openAlbumForm(t); }, "alb-capa": () => { const t = S.trips.find(x => x.id === (UI.panel && UI.panel.id)); if (t) openCapaPicker(t); }, "v-capa": () => { const m = findMedia(UI.viewer), t = m && S.trips.find(x => x.id === m.trip_id); if (t) openCapaAjuste(t, m); }, "trip-upload": tripUpload, "trip-pick": tripPick, "trip-del": deleteTrip,
     fecharpanel: () => closePanel(), fecharviewer: () => closeViewer(), fecharfeed: () => closeFeedList(),
     "v-prev": () => navViewer(-1), "v-next": () => navViewer(1),
     "f-unfeed": () => toggleFeed(d.id), "f-edit": () => openEditMedia(d.id), "f-del": () => deleteMedia(d.id),
@@ -2880,13 +3020,13 @@ $("main").addEventListener("click", e => {
     "v-edit": () => openEditMedia(), "v-del": () => deleteMedia(),
     "v-save": () => { const x = findMedia(UI.viewer); if (x) salvarFotos([x]); },
     "p-salvar-todas": () => salvarFotos(compart()),
-    "s-escolher": () => { UI.sel = new Set(); selRender(); }, "s-cancelar": () => { UI.sel = null; selRender(); },
-    "s-todas": () => { const ids = ctxIds(); UI.sel = UI.sel.size === ids.length ? new Set() : new Set(ids); syncSel(); },
-    "s-album": () => UI.sel && UI.sel.size && openAlbumPicker([...UI.sel]),
+    "s-escolher": () => { UI.sel = new Set(); selRender(); }, "s-cancelar": () => { if (UI.busy) return; UI.sel = null; selRender(); },
+    "s-todas": () => { if (UI.busy) return; const ids = ctxIds(); UI.sel = UI.sel.size === ids.length ? new Set() : new Set(ids); syncSel(); },
+    "s-album": () => UI.sel && UI.sel.size && !UI.busy && openAlbumPicker([...UI.sel]),
     "s-salvar": () => UI.sel && UI.sel.size && salvarFotos(selRows()),
-    "s-feed": () => UI.sel && UI.sel.size && porNoFeed([...UI.sel]).catch(err => toast(friendly(err))),
-    "s-tirar": () => UI.sel && UI.sel.size && tirarDoAlbum([...UI.sel]).catch(err => toast(friendly(err))),
-    "s-apagar": () => UI.sel && UI.sel.size && apagarFotos([...UI.sel]),
+    "s-feed": () => UI.sel && UI.sel.size && !UI.busy && porNoFeed([...UI.sel]).catch(err => toast(friendly(err))),
+    "s-tirar": () => UI.sel && UI.sel.size && !UI.busy && tirarDoAlbum([...UI.sel]).catch(err => toast(friendly(err))),
+    "s-apagar": () => UI.sel && UI.sel.size && !UI.busy && apagarFotos([...UI.sel]),
     novatarefa: () => openTarefa(null), vertarefas: () => { if (tasksList()) { UI.tab = "tarefas"; render(); } },
     feitas: () => { UI.tarefasFeitas = !UI.tarefasFeitas; render(true); },
     novalista: openNewList, novasecao: newSection, darnota: toggleRated, organizar, voltarlista: () => { UI.openList = null; render(); }, fixar: togglePin, apagarlista: deleteList, copiarlista: copyList,
@@ -3071,7 +3211,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
   if (e.data && e.data.tipo === "abrir-tarefa" && S.couple) abrirTarefaDoAviso(e.data.id, e.data.modo);
   if (e.data && e.data.tipo === "abrir-fotos" && S.couple) { closePanel(); closeViewer(); closeFeedList(); closeSheet(); UI.tab = "fotos"; UI.seg = "comp"; UI.sel = null; render(); }
 });
-if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__usFotos = { S, UI, urlCache, readExifDate, injectExif, prepararFoto, compartDias, compart, venceTag, openFeedList, openViewer, navViewer, toggleSel, selRender, render, openPanel, closeSheet, salvarFotos, exifDateFromString, iniciarEnvio, setSb: x => { sb = x; }, envio: () => ENVIO,
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__usFotos = { capaDe, openCapaPicker, openCapaAjuste, moverParaAlbum, S, UI, urlCache, readExifDate, injectExif, prepararFoto, compartDias, compart, venceTag, openFeedList, openViewer, navViewer, toggleSel, selRender, render, openPanel, closeSheet, salvarFotos, exifDateFromString, iniciarEnvio, setSb: x => { sb = x; }, envio: () => ENVIO,
   entrar: () => { gate.hidden = true; app.hidden = false; render(); } };
 init();
 })();
