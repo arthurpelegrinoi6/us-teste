@@ -630,14 +630,14 @@ function compartDias() {
 function venceTag(m) {
   if (!m.expires_at) return null;
   const h = (new Date(m.expires_at) - Date.now()) / 36e5;
-  if (!(h > 0) || h >= 96) return null;
+  if (!(h > 0)) return null;
   if (h <= 24) return h < 1 ? { txt: "<1h", long: "menos de 1 hora", hot: true } : { txt: Math.ceil(h) + "h", long: plural(Math.ceil(h), "hora", "horas"), hot: true };
-  const d = Math.floor(h / 24);
-  return { txt: d + "d", long: plural(d, "dia", "dias"), hot: false };
+  const d = Math.ceil(h / 24);
+  return { txt: plural(d, "dia", "dias"), long: plural(d, "dia", "dias"), hot: false };
 }
 const horasRest = m => (new Date(m.expires_at) - Date.now()) / 36e5;
 /* mesma conta da etiqueta: dias inteiros restantes; nas últimas 24h, horas */
-const quandoH = h => h < 1 ? "em menos de 1 hora" : h <= 24 ? `em ${plural(Math.ceil(h), "hora", "horas")}` : `em ${plural(Math.floor(h / 24), "dia", "dias")}`;
+const quandoH = h => h < 1 ? "em menos de 1 hora" : h <= 24 ? `em ${plural(Math.ceil(h), "hora", "horas")}` : `em ${plural(Math.ceil(h / 24), "dia", "dias")}`;
 const CHK = '<span class="chk"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>';
 function thumbMedia(m) {
   return m.kind === "video"
@@ -660,8 +660,7 @@ function compartBody() {
   const grupos = compartDias().map(({ day, list }) => {
     const nome = dayTitle(day), quem = new Set(list.map(m => m.created_by));
     const quemTxt = quem.size > 1 ? "Os dois enviaram" : quem.has(null) || quem.has(undefined) ? "" : `${esc(nameOf([...quem][0]))} enviou`;
-    const prazos = list.filter(m => m.expires_at).map(horasRest);
-    const meta = [nome ? esc(dayLabel(day)) : "", plural(list.length, "item", "itens"), quemTxt, prazos.length ? `o primeiro some ${quandoH(Math.min(...prazos))}` : ""].filter(Boolean).join(" · ");
+    const meta = [nome ? esc(dayLabel(day)) : "", plural(list.length, "item", "itens"), quemTxt].filter(Boolean).join(" · ");
     const marcadas = sel ? list.filter(m => sel.has(m.id)).length : 0;
     const acao = sel ? `<button class="link-sm" data-pday="${day}">${marcadas === list.length ? "Desmarcar o dia" : "Marcar o dia"}</button>` : `<button class="link-sm" data-pday="${day}">Salvar o dia</button>`;
     const cab = nome
@@ -672,7 +671,7 @@ function compartBody() {
   }).join("");
   const topo = sel
     ? `<p class="cp-info">Toque ou arraste o dedo sobre as fotos e vídeos para marcar os que vocês querem guardar.</p>`
-    : `<p class="cp-info">Some ${COMPART_DIAS} dias depois do envio. O que ficar num álbum ou no feed nunca some.</p><div class="bar-actions"><button class="pbtn" data-act="p-salvar-todas">Salvar tudo no celular</button></div>`;
+    : `<div class="bar-actions" style="margin-top:12px"><button class="pbtn" data-act="p-salvar-todas">Salvar tudo no celular</button></div>`;
   return `${topo}${grupos}<div style="height:${sel ? 130 : 16}px"></div>`;
 }
 /* capa do álbum: a foto escolhida (se ainda estiver no álbum) com o enquadramento salvo; senão a primeira foto, como sempre foi.
