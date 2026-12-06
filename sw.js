@@ -1,5 +1,5 @@
 /* Guarda só os arquivos do próprio app. Nunca guarda respostas do Supabase, fontes ou fotos. */
-const VERSAO = "us-v27t1";
+const VERSAO = "us-v28t1";
 /* o nome do cache inclui a pasta do app: o app real e a cópia de teste (/us-teste/) moram no mesmo endereço-base
    e não podem apagar o cache um do outro */
 const ESCOPO = self.registration.scope;
@@ -38,12 +38,12 @@ self.addEventListener("push", e => {
 self.addEventListener("notificationclick", e => {
   e.notification.close();
   const url = String((e.notification.data && e.notification.data.url) || "./");
-  const cal = /#cal/.test(url), fotos = /#fotos/.test(url);
+  const cal = /#cal/.test(url), fotos = /#fotos/.test(url), amigos = /#amigos/.test(url), listas = /#listas/.test(url);
   const tm = /#tarefa=([0-9a-f-]{36})(?:&m=(\w+))?/i.exec(url), tarefa = tm ? { tipo: "abrir-tarefa", id: tm[1], modo: tm[2] || "ver" } : null;
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const aberta = wins.find(w => w.url.startsWith(self.registration.scope));
-    if (aberta) { try { await aberta.focus(); } catch (x) { } if (cal) aberta.postMessage({ tipo: "abrir-calendario" }); if (fotos) aberta.postMessage({ tipo: "abrir-fotos" }); if (tarefa) aberta.postMessage(tarefa); return; }
-    return self.clients.openWindow(new URL(cal ? "./#cal" : fotos ? "./#fotos" : tarefa ? "./#tarefa=" + tarefa.id + "&m=" + tarefa.modo : "./", self.registration.scope).href);
+    if (aberta) { try { await aberta.focus(); } catch (x) { } if (cal) aberta.postMessage({ tipo: "abrir-calendario" }); if (fotos) aberta.postMessage({ tipo: "abrir-fotos" }); if (amigos) aberta.postMessage({ tipo: "abrir-amigos" }); if (listas) aberta.postMessage({ tipo: "abrir-listas" }); if (tarefa) aberta.postMessage(tarefa); return; }
+    return self.clients.openWindow(new URL(cal ? "./#cal" : fotos ? "./#fotos" : amigos ? "./#amigos" : listas ? "./#listas" : tarefa ? "./#tarefa=" + tarefa.id + "&m=" + tarefa.modo : "./", self.registration.scope).href);
   })());
 });

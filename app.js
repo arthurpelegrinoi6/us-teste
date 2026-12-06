@@ -91,7 +91,7 @@ function ic(name, size = 22, sw = 2) {
 const PLAY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5Z"/></svg>';
 
 /* ============ estado ============ */
-const S = { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], ratings: [], loaded: false, lastLoad: 0 };
+const S = { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], ratings: [], friends: [], loaded: false, lastLoad: 0 };
 const t0 = todayDate();
 const UI = {
   tab: "feed", seg: "albuns", openList: null, panel: null, viewer: null, vlist: null, vdir: 0, feedList: false,
@@ -114,6 +114,8 @@ function friendly(e, fallback) {
   const m = String((e && e.message) || e || "");
   if (isNet(e)) return "Sem conexão. Confira a internet e tente de novo.";
   if (/jwt expired|not signed in|invalid jwt/i.test(m)) return "Sua sessão expirou. Saia e entre de novo.";
+  if (/too many requests/i.test(m)) return "Muitas tentativas. Espere um pouco.";
+  if (/too many pending requests/i.test(m)) return "Vocês já têm muitos convites esperando resposta. Cancelem alguns.";
   if (/row-level security|permission denied/i.test(m)) return "Você não tem permissão para isso. Entre de novo e tente outra vez.";
   return fallback || "Algo deu errado. Tente de novo em instantes.";
 }
@@ -518,6 +520,7 @@ async function signOut() {
 function resetState() {
   Object.assign(S, { user: null, members: [], couple: null, media: [], dayTitles: [], trips: [], lists: [], items: [], events: [], calendars: [], dates: [], sections: [], taskRem: [], ratings: [], loaded: false });
   Object.assign(UI, { tab: "feed", openList: null, panel: null, viewer: null, dflow: null });
+  AM.stack = []; AM.lb = null; amigosEl.classList.remove("on"); amigosEl.innerHTML = ""; fCache.clear(); S.friends = []; S.amigosOk = undefined;
   urlCache.clear(); closePanel(true); closeViewer(true); closeSheet();
 }
 
@@ -544,6 +547,11 @@ function enterApp() {
   render();
   if (UI.abrirPasseio) { UI.abrirPasseio = false; UI.seg = "comp"; }
   if (UI.abrirTarefa) { const a = UI.abrirTarefa; UI.abrirTarefa = null; abrirTarefaDoAviso(a.id, a.modo); }
+  loadFriends().then(() => {
+    if (UI.tab === "feed" && !SH && !AM.stack.length) render(true);
+    if (UI.abrirAmigos) { UI.abrirAmigos = false; abrirAmigos(); }
+    else aplicarConviteLink();
+  });
 }
 
 /* ============ telas ============ */
@@ -616,9 +624,10 @@ function feedHTML() {
   <div class="prof">
     <div class="avs">${ms.map(m => avatar(m)).join("")}</div>
     <h1 class="names">${esc(names)}</h1>
+    ${c.handle ? `<div class="handle">@${esc(c.handle)}</div>` : ""}
     <div class="bio">${start}</div>
     ${aboutHTML()}
-    <div class="stats"><button type="button" data-act="verfeed" aria-label="${fmtN(posts.length)} fotos no feed. Ver o feed"><b>${fmtN(posts.length)}</b><span>fotos no feed</span></button><button type="button" data-act="verlistas" aria-label="${fmtN(S.lists.filter(l => l.auto_key !== "tasks").length)} listas compartilhadas. Abrir as listas"><b>${fmtN(S.lists.filter(l => l.auto_key !== "tasks").length)}</b><span>listas compartilhadas</span></button><button type="button" data-act="casaisamigos" aria-label="0 casais amigos. Saiba mais"><b>0</b><span>casais amigos</span></button></div>
+    <div class="stats"><button type="button" data-act="verfeed" aria-label="${fmtN(posts.length)} fotos no feed. Ver o feed"><b>${fmtN(posts.length)}</b><span>fotos no feed</span></button><button type="button" data-act="verlistas" aria-label="${fmtN(S.lists.filter(l => l.auto_key !== "tasks").length)} listas compartilhadas. Abrir as listas"><b>${fmtN(S.lists.filter(l => l.auto_key !== "tasks").length)}</b><span>listas compartilhadas</span></button><button type="button" data-act="casaisamigos" aria-label="${amigosAceitos().length} ${amigosAceitos().length === 1 ? "casal amigo" : "casais amigos"}. Abrir"><b>${fmtN(amigosAceitos().length)}</b><span>${amigosAceitos().length === 1 ? "casal amigo" : "casais amigos"}</span></button></div>
     <div class="prof-btns"><button class="pbtn" data-act="editar">Editar perfil</button><button class="pbtn red" data-act="novo">Novo post</button></div>
   </div>
   ${invite}
@@ -972,7 +981,7 @@ function sugestoesHTML() {
 }
 function listasHTML() {
   if (UI.openList !== null) { const html = noteHTML(); if (html) return html; UI.openList = null; }
-  const row = L => `<button class="nrow" data-list="${L.id}"><b>${esc(L.title)}</b><span><em>${esc(relDay(L.updated_at))}</em>${esc(listPreview(L))}</span></button>`;
+  const row = L => `<button class="nrow" data-list="${L.id}"><b>${esc(L.title)}${L.shared_with_friends ? `<span class="shr" role="img" aria-label="Casais amigos veem">${ic("friends", 14, 2)}</span>` : ""}</b><span><em>${esc(relDay(L.updated_at))}</em>${esc(listPreview(L))}</span></button>`;
   const mL = metasLista();
   const comuns = S.lists.filter(l => l.auto_key !== "tasks" && !(mL && l.id === mL.id));
   const sorted = [...comuns].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
@@ -1055,8 +1064,9 @@ function noteHTML() {
       ${itemsIn(L.id, x.id).map(it => itemHTML(it, L)).join("")}${addRowHTML(x.id)}</div>`).join("");
   return `<div class="lnote">
     <div class="nbar"><button data-act="voltarlista" class="back" style="color:var(--red);font-size:16px;font-weight:400">${ic("back", 20, 2.4)}Listas</button>
-      <span class="icos"><button data-act="darnota" aria-pressed="${!!L.rated}" aria-label="${L.rated ? "Desligar as notas" : "Dar nota aos itens"}">${ic("star", 21, 1.9)}</button><button data-act="copiarlista" aria-label="Copiar lista">${ic("copy", 21, 1.9)}</button><button data-act="fixar" aria-pressed="${L.pinned}" aria-label="${L.pinned ? "Desafixar lista" : "Fixar lista"}">${ic(L.pinned ? "pinfill" : "pin", 21, 1.9)}</button><button data-act="apagarlista" aria-label="Apagar lista">${ic("trash", 21, 1.9)}</button></span></div>
+      <span class="icos">${podeLiberar(L) ? `<button data-act="amigoslista" aria-pressed="${!!L.shared_with_friends}" aria-label="${L.shared_with_friends ? "Esconder esta lista dos casais amigos" : "Mostrar esta lista para casais amigos"}">${ic("friends", 21, 1.9)}</button>` : ""}<button data-act="darnota" aria-pressed="${!!L.rated}" aria-label="${L.rated ? "Desligar as notas" : "Dar nota aos itens"}">${ic("star", 21, 1.9)}</button><button data-act="copiarlista" aria-label="Copiar lista">${ic("copy", 21, 1.9)}</button><button data-act="fixar" aria-pressed="${L.pinned}" aria-label="${L.pinned ? "Desafixar lista" : "Fixar lista"}">${ic(L.pinned ? "pinfill" : "pin", 21, 1.9)}</button><button data-act="apagarlista" aria-label="Apagar lista">${ic("trash", 21, 1.9)}</button></span></div>
     <div class="lnote-date">Atualizada ${esc(relDay(L.updated_at))}</div>
+    ${L.shared_with_friends ? `<button class="shr-tag" data-act="amigoslista" aria-label="Casais amigos veem esta lista. Toque para esconder">${ic("friends", 14, 2)}Casais amigos veem</button>` : ""}
     <label class="sr" for="ltitle" style="position:absolute;left:-9999px">Título da lista</label>
     <input class="title-in" id="ltitle" value="${esc(L.title)}" maxlength="200" autocomplete="off" enterkeyhint="done">
     <div class="sec sec0">${solto.map(it => itemHTML(it, L)).join("")}${!secs.length ? addRowHTML("") : ""}</div>
@@ -1530,7 +1540,7 @@ function openPicker(o) {
 /* ============ ações: perfil ============ */
 function openProfile() {
   const c = S.couple, mm = me();
-  const m = { push: "checking", about: c.about_mode, song_title: c.song_title || "", song_artist: c.song_artist || "", song_url: c.song_url || "", phrase: c.phrase || "", nome: mm.display_name || "", start: c.start_date || "", birthday: mm.birthday || "", met: c.met_on || "", kiss: c.first_kiss_on || "",
+  const m = { push: "checking", about: c.about_mode, song_title: c.song_title || "", song_artist: c.song_artist || "", song_url: c.song_url || "", phrase: c.phrase || "", nome: mm.display_name || "", start: c.start_date || "", handle: c.handle || "", birthday: mm.birthday || "", met: c.met_on || "", kiss: c.first_kiss_on || "",
     stage: c.stage || "", engaged: c.engaged_on || "", married: c.married_on || "",
     rows: S.dates.map(d => ({ id: d.id, title: d.title, date: d.date, kind: d.kind })),
     orig: { birthday: mm.birthday || "", met: c.met_on || "", kiss: c.first_kiss_on || "", start: c.start_date || "", stage: c.stage || "", engaged: c.engaged_on || "", married: c.married_on || "" }, err: "" };
@@ -1553,11 +1563,13 @@ function openProfile() {
       <form id="pform" novalidate style="margin-top:8px">
       ${m.about === "musica" ? `<label class="field"><span>Título da música</span><input data-m="song_title" maxlength="120" value="${esc(m.song_title)}" autocomplete="off"></label><label class="field"><span>Artista</span><input data-m="song_artist" maxlength="120" value="${esc(m.song_artist)}" autocomplete="off"></label><label class="field"><span>Link do Spotify (opcional)</span><input type="url" inputmode="url" data-m="song_url" maxlength="500" value="${esc(m.song_url)}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://open.spotify.com/..."><span class="help">No Spotify: Compartilhar → Copiar link</span></label>` : ""}
       ${m.about === "frase" ? `<label class="field"><span>A frase de vocês</span><textarea data-m="phrase" maxlength="200" rows="2">${esc(m.phrase)}</textarea></label>` : ""}
+      ${S.amigosOk !== false ? handleFieldHTML(m, "handle") : ""}
       <label class="field"><span>Seu nome</span><input data-m="nome" maxlength="60" value="${esc(m.nome)}" autocomplete="given-name"></label>
       <label class="field"><span>Seu aniversário</span><input type="date" data-m="birthday" min="1900-01-01" max="${ymd(todayDate())}" value="${esc(m.birthday)}"><span class="help">Só ${esc(partnerName())} vê esse lembrete, um dia antes.</span></label>
       ${couplePart()}
       <button class="cover-row" type="button" data-s="avatar"><span class="th" style="width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-family:var(--f-display);font-weight:700;font-size:20px;color:var(--red)">${mm.avatar_path ? imgTag(mm.avatar_path, "") : esc((mm.display_name || "?").charAt(0).toUpperCase())}</span><span><b style="display:block;font-size:15.5px">Sua foto</b><span style="font-size:13px;color:var(--ink-2)">${mm.avatar_path ? "Trocar a foto do seu perfil" : "Escolher uma foto sua"}</span></span></button>
       <button class="cover-row" type="button" data-s="capa"><span class="th ${c.cover_path ? "" : "none"}">${c.cover_path ? imgTag(c.cover_path, "") : ""}</span><span><b style="display:block;font-size:15.5px">Trocar foto de capa</b><span style="font-size:13px;color:var(--ink-2)">Escolher entre as fotos de vocês ou enviar uma nova</span></span></button>
+      ${S.amigosOk !== false ? `<p class="help-row">A capa aparece para casais amigos.</p>` : ""}
       <div class="push-box"><b>Notificações dos compromissos</b><p class="d">${esc(PUSH_TXT[m.push] || "")}</p>${m.push === "on" ? '<button type="button" class="btn ghost" data-s="pushoff">Desativar neste aparelho</button>' : m.push === "off" ? '<button type="button" class="btn ghost" data-s="pushon">Ativar neste aparelho</button>' : ""}</div>
       <button class="btn" type="submit" style="margin-top:14px">Salvar</button>
       <button class="btn ghost signout" type="button" data-s="sair">Sair da conta</button>
@@ -1570,6 +1582,9 @@ function openProfile() {
       submit: async () => {
         const nome = m.nome.trim();
         if (!nome) { m.err = "Escreva o seu nome."; drawSheet(); return; }
+        if (S.amigosOk !== false && normHandle(m.handle) && normHandle(m.handle) !== (c.handle || "")) {
+          const er = await salvarHandle(m.handle); if (er) { m.err = er; drawSheet(); return; }
+        }
         const hoje = ymd(todayDate());
         if ([m.birthday, m.met, m.kiss, m.start, m.engaged, m.married].some(x => x && (x > hoje || x < "1900-01-01"))) { m.err = "Alguma data não vale. Confira o dia, o mês e o ano."; drawSheet(); return; }
         const rows = m.rows.map(r => ({ id: r.id, kind: r.kind, title: r.title.trim(), date: r.date })).filter(r => r.id || r.title || r.date);
@@ -3291,6 +3306,7 @@ function copyCode() {
 function refreshViews() { render(true); if (UI.panel) renderPanel(); if (UI.viewer) renderViewer(); if (UI.feedList) renderFeedList(); }
 $("tabbar").addEventListener("click", e => {
   const b = e.target.closest(".tab"); if (!b) return;
+  if (AM.stack.length) { AM.stack = []; AM.lb = null; amigosEl.classList.remove("on"); fCache.clear(); }
   closePanel(); closeViewer(); closeFeedList(); closeViagem(); UI.sel = null; if (b.dataset.tab === "fotos") UI.seg = "albuns";   /* Fotos abre sempre em Álbuns */
   if (b.dataset.tab === UI.tab && UI.tab === "listas") UI.openList = null;
   UI.tab = b.dataset.tab; render();
@@ -3350,7 +3366,7 @@ $("main").addEventListener("click", e => {
     feitas: () => { UI.tarefasFeitas = !UI.tarefasFeitas; render(true); },
     verfeed: () => { const g = view.querySelector(".grid.rev,.empty-state"); if (g) g.scrollIntoView({ behavior: "smooth", block: "start" }); },
     verlistas: () => { UI.openList = null; UI.tab = "listas"; render(); view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter"); },
-    casaisamigos: openCasaisAmigos,
+    casaisamigos: abrirAmigos, amigoslista: toggleLiberar,
     novalista: openNewList, novasecao: newSection, darnota: toggleRated, organizar, voltarlista: () => { UI.openList = null; render(); }, fixar: togglePin, apagarlista: deleteList, copiarlista: copyList,
     hoje: () => { const n = todayDate(); UI.calY = n.getFullYear(); UI.calM = n.getMonth(); UI.selDay = ymd(n); render(true); },
     evento: () => openEventForm(), calendarios: openCalendarios, google: () => openGoogleAgenda(), gcgo: gcGoSemLink
@@ -3453,6 +3469,7 @@ async function refresh() {
   try {
     await loadData();
     if (!S.couple) return;
+    loadFriends().then(() => { if (AM.stack.length && amTop().t === "home" && !document.activeElement.hasAttribute("data-am-q")) amDraw(true); });
     const busy = SH || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
     if (busy) return;
     if (UI.viewer && !findMedia(UI.viewer)) closeViewer();
@@ -3487,6 +3504,450 @@ const sessionStore = (() => {
 /* quem já estava logado com a chave antiga não precisa entrar de novo */
 if (!TESTE) { try { const old = localStorage.getItem("sb-qjouhtitpufjnhocbnbs-auth-token"); if (old && !localStorage.getItem("us-auth")) localStorage.setItem("us-auth", old); } catch (e) { } }
 
+/* ============ Casais amigos ============
+   Tudo que o amigo vê vem das funções do banco (us_friend_*): só leitura, só com amizade aceita.
+   As fotos do amigo usam link assinado de 300 s (as nossas seguem em 3600 s) e são pedidas de novo ao reabrir. */
+IC.friends = '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.4-3.2 2.7-5 5.5-5s5.1 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16 14.2c2.6-.2 4.2 1.4 4.6 4.3"/>';
+IC.share = '<path d="M12 15V4M8 7.5l4-4 4 4"/><path d="M6 11h-.5A1.5 1.5 0 0 0 4 12.5v6A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-6a1.5 1.5 0 0 0-1.5-1.5H18"/>';
+const amigosEl = $("amigos");
+const LINK_BASE = "https://arthurpelegrinoi6.github.io/us-app/#amigo=";
+const rpc = async (fn, args) => { const r = await sb.rpc(fn, args || {}); if (r.error) throw r.error; return r.data; };
+const semFuncao = e => /PGRST202|42883|could not find the function|does not exist/i.test(String((e && (e.code + " " + e.message)) || e || ""));
+const errTxt = e => String((e && e.message) || e || "");
+const normHandle = v => String(v || "").trim().toLowerCase().replace(/^@/, "");
+const HANDLE_RE = /^[a-z0-9][a-z0-9._]{2,29}$/;
+const nomesDe = f => (f.names && f.names.length ? f.names.join(" & ") : "");
+const amigosAceitos = () => (S.friends || []).filter(f => f.status === "accepted");
+async function avisarAmigos() { try { await sb.functions.invoke("avisar-amigos", { body: {} }); } catch (e) { } }   /* sem travar a tela: o cron entrega em 1 minuto */
+async function loadFriends() {
+  try { S.friends = (await rpc("us_friends")) || []; S.amigosOk = true; }
+  catch (e) { if (semFuncao(e)) S.amigosOk = false; }
+}
+function amErro(e, depois) {
+  const m = errTxt(e);
+  if (/choose a handle first/i.test(m)) { openHandle(depois); return; }
+  toast(friendly(e));
+}
+
+/* ---- fotos do amigo (link de 300 s) ---- */
+const fCache = new Map();
+const fFresh = p => { const c = fCache.get(p); return c && c.exp > Date.now(); };
+const fSrcPre = (p, frag = "") => fFresh(p) ? ` src="${esc(fCache.get(p).url + frag)}" data-fok="1"` : "";
+const fImg = (path, alt = "") => path ? `<img data-fpath="${esc(path)}" alt="${esc(alt)}"${fSrcPre(path)}>` : "";
+let fBusy = false, fAgain = false;
+async function hydrateF() {
+  if (fBusy) { fAgain = true; return; }
+  fBusy = true;
+  try {
+    do {
+      fAgain = false;
+      const els = [...amigosEl.querySelectorAll("[data-fpath]:not([data-fok])")];
+      const need = [...new Set(els.map(e => e.dataset.fpath).filter(p => p && !fFresh(p)))];
+      for (let i = 0; i < need.length; i += 100) {
+        try {
+          const { data } = await sb.storage.from("media").createSignedUrls(need.slice(i, i + 100), 300);
+          (data || []).forEach(d => { if (d && d.signedUrl) fCache.set(d.path, { url: d.signedUrl, exp: Date.now() + 270e3 }); });
+        } catch (e) { }
+      }
+      els.forEach(e => { const c = fCache.get(e.dataset.fpath); if (c && fFresh(e.dataset.fpath)) { e.src = e.tagName === "VIDEO" && e.dataset.thumb ? c.url + "#t=0.1" : c.url; e.dataset.fok = "1"; } });
+    } while (fAgain);
+  } finally { fBusy = false; }
+}
+document.addEventListener("error", e => {
+  const t = e.target;
+  if (t && t.dataset && t.dataset.fpath && !t.dataset.fretry) { t.dataset.fretry = "1"; fCache.delete(t.dataset.fpath); delete t.dataset.fok; hydrateF(); }
+}, true);
+
+/* ---- @ do casal ---- */
+function sugerirHandle() {
+  const p = S.members.map(m => String(m.display_name || "").trim().split(/\s+/)[0].normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  let h = p.length >= 2 ? p[0] + "e" + p[1] : p.length ? p[0] + ".us" : "casal.us";
+  h = h.slice(0, 30); if (h.length < 3) h = "casal." + h;
+  return h;
+}
+let hcT = 0, hcN = 0;
+function hCheck(el) {
+  const f = el.closest(".field"), st = f && f.querySelector("[data-hstat]"); if (!st) return;
+  const v = normHandle(el.value), mine = (S.couple && S.couple.handle) || "";
+  clearTimeout(hcT); const n = ++hcN;
+  st.classList.remove("bad", "good");
+  if (!v) { st.textContent = ""; return; }
+  if (v === mine) { st.textContent = "Esse é o @ de vocês hoje."; return; }
+  if (!HANDLE_RE.test(v)) { st.textContent = "Use de 3 a 30 letras minúsculas, números, ponto ou _."; st.classList.add("bad"); return; }
+  st.textContent = "Conferindo…";
+  hcT = setTimeout(async () => {
+    try {
+      const ok = await rpc("us_handle_available", { p_handle: v });
+      if (n !== hcN || !st.isConnected) return;
+      st.textContent = ok ? "Disponível." : "Já tem um casal com esse @."; st.classList.add(ok ? "good" : "bad");
+    } catch (e) { if (n === hcN && st.isConnected) st.textContent = ""; }
+  }, 450);
+}
+sheetEl.addEventListener("input", e => {
+  const el = e.target; if (!el.dataset || el.dataset.hcheck == null) return;
+  const v = el.value.toLowerCase().replace(/[^a-z0-9._]/g, "");
+  if (v !== el.value) el.value = v;
+  if (SH && el.dataset.m) SH.model[el.dataset.m] = v;
+  hCheck(el);
+});
+/* grava o @; devolve null se deu certo ou o texto do problema */
+async function salvarHandle(v) {
+  v = normHandle(v);
+  if (!HANDLE_RE.test(v)) return "Use de 3 a 30 letras minúsculas, números, ponto ou _.";
+  const r = await rpc("us_set_handle", { p_handle: v });
+  if (r && r.handle) { S.couple.handle = r.handle; return null; }
+  return r && r.error === "unavailable" ? "Esse @ não está disponível. Escolha outro." : "Use de 3 a 30 letras minúsculas, números, ponto ou _.";
+}
+function handleFieldHTML(m, key) {
+  return `<label class="field"><span>@ do casal</span><div class="atin"><b aria-hidden="true">@</b><input data-m="${key}" data-hcheck maxlength="30" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" aria-label="@ do casal" value="${esc(m[key])}"></div><span class="help" data-hstat aria-live="polite"></span></label>`;
+}
+function openHandle(depois) {
+  const m = { v: sugerirHandle(), err: "" };
+  const def = {
+    model: m, focus: false,
+    view: () => `<h3>Escolham o @ de vocês</h3><p class="hint">É assim que outros casais encontram vocês. Dá para trocar depois.</p>
+      ${m.err ? hint(m.err) : ""}
+      <form novalidate>${handleFieldHTML(m, "v")}<button class="btn" type="submit">Salvar @</button><button class="btn ghost" type="button" data-s="no">Agora não</button></form>`,
+    on: {
+      no: () => closeSheet(),
+      submit: async () => {
+        const er = await salvarHandle(m.v);
+        if (er) { m.err = er; drawSheet(); const i = sheetEl.querySelector("[data-hcheck]"); if (i) hCheck(i); return; }
+        closeSheet(); toast("Pronto: @" + S.couple.handle); render(true);
+        if (depois) depois();
+      }
+    }
+  };
+  openSheet(def);
+  setTimeout(() => { const i = sheetEl.querySelector("[data-hcheck]"); if (i) hCheck(i); }, 50);
+}
+
+/* ---- entrada pelo perfil ---- */
+function abrirAmigos() {
+  if (S.amigosOk === false) return openCasaisAmigos();
+  if (!S.couple.handle) return openHandle(abrirAmigos);
+  AM.stack = [{ t: "home", q: "", res: null }];
+  amigosEl.classList.add("on"); amDraw();
+  loadFriends().then(() => { const t = amTop(); if (AM.stack.length && t.t === "home") amDraw(true); if (UI.tab === "feed" && !SH) render(true); });
+}
+function fecharAmigos() { AM.stack = []; AM.lb = null; amigosEl.classList.remove("on"); fCache.clear(); setTimeout(() => { if (!AM.stack.length) amigosEl.innerHTML = ""; }, 400); render(true); }
+const AM = { stack: [] };
+const amTop = () => AM.stack[AM.stack.length - 1];
+function amPush(sc) { const t = amTop(); if (t) t.scroll = amScroll().scrollTop; AM.stack.push(sc); amDraw(); }
+function amPop() { if (AM.stack.length <= 1) return fecharAmigos(); AM.stack.pop(); amDraw(true); }
+const amScroll = () => amigosEl.querySelector(".am-scr") || amigosEl;
+
+/* ---- peças de tela ---- */
+const amAv = (f, accepted) => {
+  const nm = f.names || [], ps = accepted ? (f.avatar_paths || []) : [];
+  const n = Math.max(1, Math.min(2, nm.length));
+  return `<span class="am-avs">${Array.from({ length: n }, (_, i) => ps[i] ? `<span class="am-a">${fImg(ps[i], nm[i] || "")}</span>` : `<span class="am-a init" aria-hidden="true">${esc((nm[i] || f.handle || "?").trim().charAt(0).toUpperCase())}</span>`).join("")}</span>`;
+};
+const amNomes = f => nomesDe(f) ? `<span class="am-n">${esc(nomesDe(f))}</span>` : "";
+function amHomeHTML(sc) {
+  const fs = S.friends || [];
+  const rec = fs.filter(f => f.status === "pending_in"), ami = fs.filter(f => f.status === "accepted"), env = fs.filter(f => f.status === "pending_out");
+  const linha = (f, acao) => `<div class="am-row ${/am-btns/.test(acao) ? "wrap" : ""}"><span class="am-who">${amAv(f, f.status === "accepted")}<span class="am-t"><b>@${esc(f.handle || "")}</b>${amNomes(f)}</span></span>${acao}</div>`;
+  return `<div class="nbar"><button class="back" data-am="voltar" style="color:var(--red);font-size:16px;font-weight:400">${ic("back", 20, 2.4)}Perfil</button><span></span></div>
+  <h1 class="big-title am-title">Casais amigos</h1>
+  ${rec.length ? `<div class="ngroup-h">Convites recebidos</div><div class="ngroup">${rec.map(f => linha(f, `<span class="am-btns"><button class="am-b red" data-am="aceitar" data-id="${f.couple_id}">Aceitar</button><button class="am-b" data-am="recusar" data-id="${f.couple_id}">Recusar</button></span>`)).join("")}</div>` : ""}
+  ${ami.length ? `<div class="ngroup-h">Amigos</div><div class="ngroup">${ami.map(f => `<button class="am-row am-tap" data-am="perfil" data-id="${f.couple_id}"><span class="am-who">${amAv(f, true)}<span class="am-t"><b>${esc(nomesDe(f) || "@" + (f.handle || ""))}</b><span class="am-n">@${esc(f.handle || "")}</span></span></span><span class="am-go" aria-hidden="true">›</span></button>`).join("")}</div>`
+    : (!rec.length && !env.length ? `<div class="empty-state"><h3>Nenhum casal amigo ainda</h3><p>Convidem outro casal pelo link ou procurem pelo @.</p></div>` : "")}
+  ${env.length ? `<div class="ngroup-h">Convites enviados</div><div class="ngroup">${env.map(f => linha(f, `<button class="am-b" data-am="cancelar" data-id="${f.couple_id}">Cancelar</button>`)).join("")}</div>` : ""}
+  <div class="ngroup-h">Encontrar casais</div>
+  <div class="am-acts">
+    <button class="btn soft" data-am="link">${ic("link", 19, 2)}Convidar com link</button>
+    <label class="field am-q"><span>Procurar pelo @</span><div class="atin"><b aria-hidden="true">@</b><input data-am-q maxlength="30" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="4 letras ou mais" aria-label="Procurar pelo @" value="${esc(sc.q)}"></div></label>
+    <div class="am-res" data-am-res aria-live="polite">${amResHTML(sc)}</div>
+  </div>
+  <div style="height:28px"></div>`;
+}
+function amResHTML(sc) {
+  if (sc.busy) return `<p class="am-note">Procurando…</p>`;
+  if (sc.res == null) return "";
+  if (!sc.res.length) return `<p class="am-note">Nenhum casal com esse @.</p>`;
+  return `<div class="ngroup">${sc.res.map(r => {
+    const bt = r.status === "accepted" ? `<button class="am-b" data-am="perfil" data-id="${r.couple_id}">Amigos</button>`
+      : r.status === "pending_out" ? `<span class="am-st">Convite enviado</span>`
+      : r.status === "pending_in" ? `<button class="am-b red" data-am="aceitar" data-id="${r.couple_id}">Aceitar</button>`
+      : `<button class="am-b red" data-am="convidar" data-id="${r.couple_id}">Convidar</button>`;
+    return `<div class="am-row"><span class="am-who"><span class="am-t"><b>@${esc(r.handle)}</b>${amNomes({ names: r.names })}</span></span>${bt}</div>`;
+  }).join("")}</div>`;
+}
+function amDraw(keep) {
+  const sc = amTop(); if (!sc) return;
+  let body = "";
+  if (sc.t === "home") body = amHomeHTML(sc);
+  else if (sc.t === "perfil") body = amPerfilHTML(sc);
+  else if (sc.t === "lista") body = amListaHTML(sc);
+  else if (sc.t === "nota") body = amNotaHTML(sc);
+  amigosEl.innerHTML = `<div class="am-scr">${body}</div>${AM.lb ? amLbHTML() : ""}`;
+  const s = amScroll(); s.scrollTop = keep ? (sc.scroll || 0) : 0;
+  hydrateF();
+}
+
+/* ---- ações da tela inicial ---- */
+async function amBuscar() {
+  const sc = amTop(); if (!sc || sc.t !== "home") return;
+  const v = normHandle(sc.q);
+  if (v.length < 4) { sc.res = null; sc.busy = false; const r = amigosEl.querySelector("[data-am-res]"); if (r) r.innerHTML = ""; return; }
+  const n = sc.seq = (sc.seq || 0) + 1; sc.busy = true;
+  const box = amigosEl.querySelector("[data-am-res]"); if (box) box.innerHTML = amResHTML(sc);
+  try { const d = await rpc("us_friend_search", { p_q: v }); if (n !== sc.seq) return; sc.res = d || []; }
+  catch (e) { if (n !== sc.seq) return; sc.res = null; toast(friendly(e)); }
+  sc.busy = false;
+  if (amTop() === sc) { const b = amigosEl.querySelector("[data-am-res]"); if (b) { b.innerHTML = amResHTML(sc); hydrateF(); } }
+}
+let qT = 0;
+amigosEl.addEventListener("input", e => {
+  const el = e.target; if (!el.hasAttribute || !el.hasAttribute("data-am-q")) return;
+  const v = el.value.toLowerCase().replace(/[^a-z0-9._@]/g, ""); if (v !== el.value) el.value = v;
+  const sc = amTop(); if (!sc) return; sc.q = v;
+  clearTimeout(qT); qT = setTimeout(amBuscar, 500);
+});
+amigosEl.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.hasAttribute && e.target.hasAttribute("data-am-q")) { e.preventDefault(); clearTimeout(qT); amBuscar(); } });
+async function amRefazer(msg) {
+  await loadFriends();
+  const sc = amTop();
+  if (sc && sc.t === "home") { if (sc.res && normHandle(sc.q).length >= 4) { try { sc.res = (await rpc("us_friend_search", { p_q: normHandle(sc.q) })) || []; } catch (e) { } } amDraw(true); }
+  if (msg) toast(msg);
+}
+async function amConvidar(id) {
+  const st = await rpc("us_friend_request", { p_couple: id });
+  avisarAmigos();
+  const f = (amTop().res || []).find(r => r.couple_id === id);
+  await amRefazer(st === "accepted" ? `Agora vocês são casais amigos${f ? " de @" + f.handle : ""}.` : `Convite enviado${f ? " para @" + f.handle : ""}.`);
+}
+async function amResponder(id, aceitar) {
+  await rpc("us_friend_respond", { p_couple: id, p_accept: aceitar });
+  avisarAmigos();
+  await amRefazer(aceitar ? "Agora vocês são casais amigos." : "Convite recusado.");
+}
+async function amCancelar(id) { await rpc("us_friend_remove", { p_couple: id }); await amRefazer("Convite cancelado."); }
+async function copiarTexto(t) {
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); return true; } } catch (e) { }
+  try { const ta = document.createElement("textarea"); ta.value = t; ta.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(ta); ta.select(); const ok = document.execCommand("copy"); ta.remove(); return ok; } catch (e) { return false; }
+}
+async function abrirLink() {
+  const m = { url: "", err: "" };
+  const def = {
+    model: m, focus: false,
+    view: () => `<h3>Convidar com link</h3><p class="hint">Quem abrir este link no Us manda um convite para vocês. Só vira amizade se vocês aceitarem.</p>
+      ${m.err ? hint(m.err) : ""}
+      ${m.url ? `<div class="am-link" role="textbox" aria-readonly="true" aria-label="Link de convite">${esc(m.url)}</div>
+        <button class="btn" data-s="copiar">Copiar link</button>
+        ${navigator.share ? `<button class="btn ghost" data-s="enviar">${ic("share", 18, 2)} Compartilhar</button>` : ""}
+        <button class="link am-trocar" data-s="trocar">Trocar link</button>` : `<p class="am-note">Gerando o link…</p>`}`,
+    on: {
+      copiar: async () => { toast((await copiarTexto(m.url)) ? "Link copiado." : "Não consegui copiar. Segure o link para copiar."); },
+      enviar: async () => { try { await navigator.share({ title: "Us", text: "Vamos ser casais amigos no Us?", url: m.url }); } catch (e) { } },
+      trocar: () => askConfirm("Trocar o link?", "O link de antes para de funcionar. Quem já é amigo continua amigo.", "Trocar link", async () => {
+        const t = await rpc("us_rotate_friend_link"); m.url = LINK_BASE + t; sheetBack(); drawSheet(); toast("Link novo criado.");
+      })
+    }
+  };
+  openSheet(def);
+  try { m.url = LINK_BASE + (await rpc("us_my_friend_link")); } catch (e) { m.err = friendly(e); }
+  if (SH === def) drawSheet();
+}
+
+/* ---- perfil do casal amigo (só leitura) ---- */
+async function abrirPerfilAmigo(id) {
+  const sc = { t: "perfil", id, loading: true, p: null, feed: [], mais: false, lists: [], q: false };
+  amPush(sc);
+  try {
+    const [p, feed, lists] = await Promise.all([
+      rpc("us_friend_profile", { p_couple: id }), rpc("us_friend_feed", { p_couple: id, p_limit: 50, p_offset: 0 }), rpc("us_friend_lists", { p_couple: id })
+    ]);
+    if (!p || !p.length) { toast("Vocês não são mais casais amigos."); if (amTop() === sc) amPop(); loadFriends().then(() => { const t = amTop(); if (t && t.t === "home") amDraw(true); }); return; }
+    sc.p = p[0]; sc.feed = feed || []; sc.mais = (feed || []).length >= 50; sc.lists = lists || [];
+  } catch (e) { toast(friendly(e)); if (amTop() === sc) amPop(); return; }
+  sc.loading = false; if (amTop() === sc) amDraw();
+}
+function amSobreHTML(p) {
+  if (p.about_mode === "musica" && p.song_title) {
+    const url = p.song_url && SPOTIFY_RE.test(p.song_url) ? p.song_url : "https://open.spotify.com/search/" + encodeURIComponent((p.song_title + " " + (p.song_artist || "")).trim());
+    return `<div class="about"><a class="song-line" href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="Ouvir ${esc(p.song_title)} no Spotify"><span class="note">${ic("note", 18, 1.9)}</span><div style="min-width:0"><div class="lbl">A música do casal</div><div class="tt">${esc(p.song_title)}${p.song_artist ? ` <span>· ${esc(p.song_artist)}</span>` : ""}</div><div class="go">Ouvir no Spotify ›</div></div></a></div>`;
+  }
+  if (p.about_mode === "frase" && p.phrase) return `<div class="about"><div class="quote"><p>“${esc(p.phrase)}”</p></div></div>`;
+  return `<div style="height:8px"></div>`;
+}
+function ftile(m) {
+  const media = m.kind === "video"
+    ? `<video data-fpath="${esc(m.path)}" data-thumb="1"${fSrcPre(m.path, "#t=0.1")} preload="metadata" muted playsinline aria-hidden="true"></video><span class="vid">${PLAY}</span>`
+    : fImg(m.thumb_path || m.path, m.caption || "Foto");
+  return `<button class="tile print" data-am="foto" data-id="${m.id}" aria-label="${m.kind === "video" ? "Vídeo" : "Foto"}${m.caption ? ": " + esc(m.caption) : ""}"><span class="ph">${media}${lifted}<span class="stamp" aria-hidden="true">${stampTxt(m)}</span></span></button>`;
+}
+function amPerfilHTML(sc) {
+  const bar = `<div class="nbar"><button class="back" data-am="voltar" style="color:var(--red);font-size:16px;font-weight:400">${ic("back", 20, 2.4)}Casais amigos</button><span class="icos"><button data-am="menu" aria-label="Mais opções">${ic("more", 24, 2.2)}</button></span></div>`;
+  if (sc.loading || !sc.p) return `${bar}<div class="center stack" style="padding:80px 0"><div class="spinner" role="progressbar" aria-label="Carregando"></div></div>`;
+  const p = sc.p, ms = p.members || [];
+  const cover = p.cover_path ? `<div class="cover">${fImg(p.cover_path, "Capa do perfil")}</div>` : `<div class="cover empty"></div>`;
+  const avs = ms.map(x => x.avatar_path ? `<span class="av">${fImg(x.avatar_path, x.display_name || "")}</span>` : `<span class="av init" aria-hidden="true">${esc((x.display_name || "?").trim().charAt(0).toUpperCase())}</span>`).join("");
+  const nomes = ms.map(x => x.display_name || "Alguém").join(" & ");
+  const start = p.start_date ? `Desde ${esc(fmtLong(p.start_date))} · <b>${esc(juntos(parseYmd(p.start_date), todayDate()))}</b>` : "";
+  const nf = sc.feed.length + (sc.mais ? "+" : "");
+  return `${bar}${cover}
+  <div class="prof">
+    <div class="avs">${avs}</div>
+    <h1 class="names">${esc(nomes)}</h1>
+    ${p.handle ? `<div class="handle">@${esc(p.handle)}</div>` : ""}
+    ${start ? `<div class="bio">${start}</div>` : ""}
+    ${amSobreHTML(p)}
+    <div class="stats"><button type="button" data-am="rolar" data-to="feed" aria-label="${nf} fotos no feed"><b>${nf}</b><span>${sc.feed.length === 1 && !sc.mais ? "foto no feed" : "fotos no feed"}</span></button><button type="button" data-am="rolar" data-to="listas" aria-label="${sc.lists.length} listas compartilhadas"><b>${fmtN(sc.lists.length)}</b><span>${sc.lists.length === 1 ? "lista compartilhada" : "listas compartilhadas"}</span></button></div>
+  </div>
+  ${sc.feed.length ? `<div class="grid rev" data-am-feed>${sc.feed.map(ftile).join("")}</div>${sc.mais ? `<button class="am-more" data-am="maisfeed">Ver mais fotos</button>` : ""}` : `<div class="empty-state am-empty" data-am-feed><p>Ainda não há fotos no feed deles.</p></div>`}
+  <div class="ngroup-h" data-am-listas>Listas</div>
+  ${sc.lists.length ? `<div class="ngroup">${sc.lists.map(l => `<button class="nrow" data-am="lista" data-id="${l.id}"><b>${esc(l.title)}</b><span>${l.item_count ? `${plural(l.item_count, "item", "itens")}${l.done_count ? " · " + plural(l.done_count, "feito", "feitos") : ""}` : "Sem itens"}</span></button>`).join("")}</div>` : `<p class="am-note" style="margin:0 16px">Nenhuma lista liberada ainda.</p>`}
+  <div style="height:40px"></div>`;
+}
+async function amMaisFeed() {
+  const sc = amTop(); if (!sc || sc.t !== "perfil" || sc.busy) return; sc.busy = true;
+  try { const d = (await rpc("us_friend_feed", { p_couple: sc.id, p_limit: 50, p_offset: sc.feed.length })) || []; sc.feed.push(...d); sc.mais = d.length >= 50; }
+  catch (e) { toast(friendly(e)); }
+  sc.busy = false; sc.scroll = amScroll().scrollTop; amDraw(true);
+}
+function amMenu() {
+  const sc = amTop(); if (!sc || sc.t !== "perfil") return;
+  openSheet({ focus: false, view: () => `<h3>${esc(sc.p && sc.p.handle ? "@" + sc.p.handle : "Casal amigo")}</h3><button type="button" class="btn warn" data-s="des">Desfazer amizade</button><button type="button" class="btn ghost" data-s="fecha">Fechar</button>`,
+    on: {
+      fecha: () => closeSheet(),
+      des: () => askConfirm("Desfazer a amizade?", "Vocês deixam de ver o perfil um do outro. Para voltar, é preciso um novo convite.", "Desfazer amizade", async () => {
+        await rpc("us_friend_remove", { p_couple: sc.id });
+        closeSheet(); fCache.clear(); AM.lb = null;
+        while (AM.stack.length > 1) AM.stack.pop();
+        await loadFriends(); amDraw(); toast("Amizade desfeita.");
+      })
+    } });
+}
+
+/* ---- lista do amigo (só leitura) ---- */
+async function abrirListaAmigo(id) {
+  const pf = amTop(), sc = { t: "lista", id, loading: true, d: null, dono: pf && pf.p && pf.p.handle ? "@" + pf.p.handle : null };
+  amPush(sc);
+  try { sc.d = await rpc("us_friend_list", { p_list: id }); } catch (e) { toast(friendly(e)); }
+  if (!sc.d) { if (amTop() === sc) { toast("Essa lista não está mais liberada."); amPop(); } return; }
+  sc.loading = false; if (amTop() === sc) amDraw();
+}
+const notaEscritaAm = n => { const t = String(n || "").trim(); return !!t && t !== MODELO_VIAGEM.join("\n").trim(); };
+function amListaHTML(sc) {
+  const bar = `<div class="nbar"><button class="back" data-am="voltar" style="color:var(--red);font-size:16px;font-weight:400">${ic("back", 20, 2.4)}Perfil</button><span></span></div>`;
+  if (sc.loading || !sc.d) return `${bar}<div class="center stack" style="padding:80px 0"><div class="spinner" role="progressbar" aria-label="Carregando"></div></div>`;
+  const d = sc.d, L = d.list, secs = [...(d.sections || [])].sort((a, b) => a.position - b.position), its = [...(d.items || [])].sort((a, b) => a.position - b.position);
+  const item = it => {
+    const nota = notaEscritaAm(it.notes);
+    const est = L.rated && it.rating != null ? `<span class="am-star">${starsView(it.rating, 14)}<span class="nnum">${fmtNota(it.rating)}</span></span>` : "";
+    const corpo = `<span class="am-ck ${it.done ? "on" : ""}" aria-hidden="true">${it.done ? ic("check", 12, 3.4) : ""}</span><span class="am-tx"><span class="am-it-t">${esc(it.text)}</span>${est}</span>${nota ? `<span class="pg-ico" role="img" aria-label="Tem página">${ic("doc", 16, 1.8)}</span>` : ""}`;
+    return nota ? `<button class="am-it ${it.done ? "done" : ""}" data-am="nota" data-id="${it.id}" aria-label="Abrir a página: ${esc(it.text)}">${corpo}</button>` : `<div class="am-it ${it.done ? "done" : ""}">${corpo}</div>`;
+  };
+  const solto = its.filter(i => !i.section_id);
+  return `${bar}
+  <h1 class="am-ltitle">${esc(L.title)}</h1>
+  <p class="am-sub">Lista de ${esc(sc.dono || "um casal amigo")} · só leitura</p>
+  <div class="am-sec">${solto.map(item).join("")}</div>
+  ${secs.map(s => `<div class="am-sec"><div class="am-sh">${esc(s.title)}</div>${its.filter(i => i.section_id === s.id).map(item).join("") || `<p class="am-note" style="margin:4px 0 0">Sem itens.</p>`}</div>`).join("")}
+  ${!its.length ? `<p class="am-note" style="margin:16px 20px">Lista sem itens.</p>` : ""}
+  <div style="height:40px"></div>`;
+}
+function amNotaHTML(sc) {
+  const it = (sc.d.items || []).find(i => i.id === sc.itemId); if (!it) return "";
+  const lines = String(it.notes || "").replace(/\r\n?/g, "\n").split("\n");
+  const corpo = lines.map(l => /^# /.test(l) ? `<h3 class="am-nh">${esc(l.slice(2))}</h3>` : l.trim() ? `<p class="am-np">${esc(l)}</p>` : `<div class="am-ns"></div>`).join("");
+  return `<div class="nbar"><button class="back" data-am="voltar" style="color:var(--red);font-size:16px;font-weight:400">${ic("back", 20, 2.4)}${esc(sc.d.list.title.replace(/^[^\p{L}\p{N}]+/u, "").trim() || "Voltar")}</button><span></span></div>
+  <h1 class="am-ltitle">${esc(it.text)}</h1><p class="am-sub">Só leitura</p><div class="am-notebody">${corpo}</div><div style="height:40px"></div>`;
+}
+
+/* ---- foto em tela cheia ---- */
+function amLbHTML() {
+  const sc = amTop(), lb = AM.lb; if (!sc || !lb) return "";
+  const m = sc.feed.find(x => x.id === lb); if (!m) return "";
+  const i = sc.feed.findIndex(x => x.id === lb);
+  const media = m.kind === "video" ? `<video data-fpath="${esc(m.path)}" controls playsinline preload="metadata"${fSrcPre(m.path)}></video>` : fImg(m.path, m.caption || "Foto");
+  return `<div class="am-lb" role="dialog" aria-label="Foto"><div class="am-lbbar"><button data-am="lbfechar" aria-label="Fechar">${ic("x", 24, 2.2)}</button><span>${esc(fmtLong(m.taken_at))}</span><span></span></div>
+    <div class="am-lbimg">${media}</div>${m.caption ? `<p class="am-cap">${esc(m.caption)}</p>` : ""}
+    ${i > 0 ? `<button class="am-nav l" data-am="lbant" aria-label="Anterior">${ic("back", 26, 2.4)}</button>` : ""}${i < sc.feed.length - 1 ? `<button class="am-nav r" data-am="lbprox" aria-label="Próxima"><span style="display:inline-block;transform:scaleX(-1)">${ic("back", 26, 2.4)}</span></button>` : ""}</div>`;
+}
+function amLb(delta) {
+  const sc = amTop(); if (!sc) return;
+  const i = sc.feed.findIndex(x => x.id === AM.lb), n = sc.feed[i + delta]; if (!n) return;
+  AM.lb = n.id; const s = amScroll().scrollTop; amDraw(); amScroll().scrollTop = s;
+}
+
+amigosEl.addEventListener("click", async e => {
+  const t = e.target.closest("[data-am]"); if (!t) return;
+  const a = t.dataset.am, id = t.dataset.id;
+  const sc = amTop(); if (!sc) return;
+  const run = async fn => { if (t.disabled) return; t.disabled = true; try { await fn(); } catch (err) { amErro(err); } if (t.isConnected) t.disabled = false; };
+  if (a === "voltar") return amPop();
+  if (a === "link") return abrirLink();
+  if (a === "aceitar") return run(() => amResponder(id, true));
+  if (a === "recusar") return run(() => amResponder(id, false));
+  if (a === "cancelar") return run(() => amCancelar(id));
+  if (a === "convidar") return run(() => amConvidar(id));
+  if (a === "perfil") return abrirPerfilAmigo(id);
+  if (a === "menu") return amMenu();
+  if (a === "lista") return abrirListaAmigo(id);
+  if (a === "nota") { const t0 = amTop(); t0.scroll = amScroll().scrollTop; AM.stack.push({ t: "nota", d: t0.d, itemId: id }); return amDraw(); }
+  if (a === "maisfeed") return run(amMaisFeed);
+  if (a === "rolar") { const el = amigosEl.querySelector(t.dataset.to === "feed" ? "[data-am-feed]" : "[data-am-listas]"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+  if (a === "foto") { AM.lb = id; const s = amScroll().scrollTop; amDraw(); amScroll().scrollTop = s; return; }
+  if (a === "lbfechar") { AM.lb = null; const s = amScroll().scrollTop; amDraw(); amScroll().scrollTop = s; return; }
+  if (a === "lbant") return amLb(-1);
+  if (a === "lbprox") return amLb(1);
+});
+
+/* ---- liberar lista para casais amigos ---- */
+const podeLiberar = L => S.amigosOk !== false && L && L.auto_key == null && "shared_with_friends" in L;
+function aplicarLiberar(L, v) {
+  return rpc("us_set_list_shared", { p_list: L.id, p_shared: v }).then(r => { L.shared_with_friends = !!r; render(true); toast(r ? "Casais amigos veem esta lista." : "Lista escondida dos casais amigos."); avisarAmigos(); });
+}
+function toggleLiberar() {
+  const L = S.lists.find(l => l.id === UI.openList); if (!podeLiberar(L)) return;
+  if (L.shared_with_friends) return aplicarLiberar(L, false).catch(e => amErro(e));
+  let visto = false; try { visto = !!localStorage.getItem("us-amigos-aviso"); } catch (e) { }
+  const ligar = async () => { try { localStorage.setItem("us-amigos-aviso", "1"); } catch (e) { } try { await aplicarLiberar(L, true); } catch (e) { amErro(e); } };
+  if (visto) return ligar();
+  openSheet({ focus: false, view: () => `<h3>Mostrar para casais amigos?</h3><p class="hint">Eles veem os itens, as notas e as páginas de cada item, só para ler. Dá para esconder quando quiserem.</p><div class="btns"><button class="btn ghost" data-s="no">Agora não</button><button class="btn" data-s="yes">Mostrar</button></div>`,
+    on: { no: () => closeSheet(), yes: async () => { closeSheet(); await ligar(); } } });
+}
+
+/* ---- link de convite aberto (#amigo=...) ---- */
+const TOKEN_KEY = "us-amigo-token";
+const guardarToken = t => { try { localStorage.setItem(TOKEN_KEY, t); } catch (e) { try { sessionStorage.setItem(TOKEN_KEY, t); } catch (x) { } } };
+const lerToken = () => { try { return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY); } catch (e) { return null; } };
+const limparToken = () => { try { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); } catch (e) { } };
+function resultadoConvite(txt, ok) {
+  openSheet({ focus: false, view: () => `<h3>${ok ? "Casais amigos" : "Convite"}</h3><p class="hint">${esc(txt)}</p><div class="btns">${ok ? `<button class="btn ghost" data-s="fecha">Fechar</button><button class="btn" data-s="ver">Ver casais amigos</button>` : `<button class="btn ghost" data-s="fecha">Fechar</button>`}</div>`,
+    on: { fecha: () => closeSheet(), ver: () => { closeSheet(); abrirAmigos(); } } });
+}
+let conviteBusy = false;
+async function aplicarConviteLink() {
+  const tk = lerToken(); if (!tk || !S.couple || conviteBusy || S.amigosOk === false) return;
+  conviteBusy = true;
+  try {
+    if (!S.couple.handle) { conviteBusy = false; return openHandle(() => aplicarConviteLink()); }
+    const r = await rpc("us_friend_request_by_token", { p_token: tk });
+    limparToken();
+    if (r && r.error === "invalid_link") resultadoConvite("Esse link não vale mais. Peça um novo ao casal.", false);
+    else if (r && r.error === "own_link") resultadoConvite("Esse é o link de vocês.", false);
+    else if (r && r.status === "accepted") { resultadoConvite(`Agora vocês são casais amigos de @${r.handle}.`, true); avisarAmigos(); loadFriends(); }
+    else if (r) { resultadoConvite(`Convite enviado para @${r.handle}. Quando eles aceitarem, vocês se veem.`, true); avisarAmigos(); loadFriends(); }
+  } catch (e) {
+    if (/choose a handle first/i.test(errTxt(e))) openHandle(() => aplicarConviteLink());
+    else if (semFuncao(e)) limparToken();
+    else toast(friendly(e));
+  }
+  conviteBusy = false;
+}
+window.addEventListener("hashchange", () => {
+  const h = location.hash || "";
+  if (S.couple && gate.hidden && /^#amigos\b/.test(h)) { history.replaceState(null, "", location.pathname + location.search); closeSheet(); abrirAmigos(); return; }
+  if (S.couple && gate.hidden && /^#listas\b/.test(h)) { history.replaceState(null, "", location.pathname + location.search); closeSheet(); fecharAmigos(); UI.tab = "listas"; UI.openList = null; render(); return; }
+  const m = /^#amigo=([0-9a-f]{16,128})/i.exec(h); if (!m) return;
+  guardarToken(m[1]); history.replaceState(null, "", location.pathname + location.search);
+  if (S.couple && gate.hidden) aplicarConviteLink();
+});
+
 /* ============ começar ============ */
 async function init() {
   if (!window.supabase) { showGate(`<div class="center stack"><h1 class="step">Sem conexão</h1><p>Não consegui carregar o Us. Confira a internet e tente de novo.</p><button class="btn" data-g="reload">Tentar de novo</button></div>`); gate.addEventListener("click", e => { if (e.target.closest("[data-g=reload]")) location.reload(); }); return; }
@@ -3499,6 +3960,9 @@ async function init() {
   if (/type=recovery/.test(h)) UI.recovery = true;
   else if (/^#cal\b/.test(h)) { UI.tab = "cal"; history.replaceState(null, "", location.pathname); }
   else if (/^#tarefa=/.test(h)) { const mt = /^#tarefa=([0-9a-f-]{36})(?:&m=(\w+))?/i.exec(h); if (mt) UI.abrirTarefa = { id: mt[1], modo: mt[2] || "ver" }; history.replaceState(null, "", location.pathname); }
+  else if (/^#amigos\b/.test(h)) { UI.abrirAmigos = true; history.replaceState(null, "", location.pathname); }
+  else if (/^#listas\b/.test(h)) { UI.tab = "listas"; history.replaceState(null, "", location.pathname); }
+  else if (/^#amigo=/.test(h)) { const ma = /^#amigo=([0-9a-f]{16,128})/i.exec(h); if (ma) guardarToken(ma[1]); history.replaceState(null, "", location.pathname); }
   else if (/^#fotos\b/.test(h)) { UI.tab = "fotos"; UI.seg = "comp"; UI.abrirPasseio = true; history.replaceState(null, "", location.pathname); }
   let hashErr = "";
   if (/error_code=otp_expired|error=access_denied/.test(h)) { hashErr = "O link venceu ou já foi usado. Peça um novo em Esqueci a senha."; history.replaceState(null, "", location.pathname); }
@@ -3530,6 +3994,8 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
   if (e.data && e.data.tipo === "abrir-calendario" && S.couple) { closeViagem(); closePanel(); closeViewer(); closeSheet(); UI.tab = "cal"; render(); }
+  if (e.data && e.data.tipo === "abrir-amigos" && S.couple) { closeViagem(); closePanel(); closeViewer(); closeSheet(); abrirAmigos(); }
+  if (e.data && e.data.tipo === "abrir-listas" && S.couple) { closeViagem(); closePanel(); closeViewer(); closeSheet(); fecharAmigos(); UI.tab = "listas"; UI.openList = null; render(); }
   if (e.data && e.data.tipo === "abrir-tarefa" && S.couple) abrirTarefaDoAviso(e.data.id, e.data.modo);
   if (e.data && e.data.tipo === "abrir-fotos" && S.couple) { closePanel(); closeViewer(); closeFeedList(); closeSheet(); UI.tab = "fotos"; UI.seg = "comp"; UI.sel = null; render(); }
 });
