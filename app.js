@@ -77,6 +77,7 @@ const IC = {
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3Z"/><path d="M12 15v6"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   note: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  doc: '<path d="M7.5 3.5h6.8l4.2 4.2v11.8a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5v-14a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M14 3.8V8h4M9 12.5h6M9 16h4"/>',
   grip: '<path d="M5 9h14M5 15h14"/>', repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   edit: '<path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>', pinfill: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3Z" fill="currentColor"/><path d="M12 15v6"/>',
   album: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="m4 15.5 4.6-4.2 3.6 3.2 2.8-2.4 5 4.4"/><circle cx="15.5" cy="8.8" r="1.2"/>', download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
@@ -116,6 +117,7 @@ function friendly(e, fallback) {
   if (/row-level security|permission denied/i.test(m)) return "Você não tem permissão para isso. Entre de novo e tente outra vez.";
   return fallback || "Algo deu errado. Tente de novo em instantes.";
 }
+const colunaFalta = e => /notes|column|42703|PGRST204|schema cache/i.test(String((e && (e.code + " " + e.message)) || e || ""));
 async function q(p) { const r = await p; if (r.error) throw r.error; return r.data; }
 
 /* ============ avisos ============ */
@@ -173,7 +175,7 @@ async function loadData() {
   S.members = sortMembers(mem);
   if (!me()) { S.couple = null; return false; }
   const coupleId = me().couple_id;
-  const [couple, media, trips, lists, items, events, cals, dts, secs, dtit, rems, rats] = await Promise.all([
+  const [couple, media, trips, lists, items, events, cals, dts, secs, dtit, rems, rats, nok] = await Promise.all([
     q(sb.from("couples").select("*").eq("id", coupleId).single()),
     fetchAll("media", b => b.order("taken_at", { ascending: false }).order("created_at", { ascending: false }).order("id")),
     q(sb.from("trips").select("*").order("created_at", { ascending: false })),
@@ -185,8 +187,11 @@ async function loadData() {
     sb.from("list_sections").select("*").order("position", { ascending: true }).then(r => r.error ? [] : r.data, () => []),
     sb.from("media_day_titles").select("*").then(r => r.error ? [] : r.data, () => []),
     sb.from("task_reminders").select("*").then(r => r.error ? [] : r.data, () => []),
-    fetchAll("list_item_ratings", b => b.order("item_id")).catch(() => [])
+    fetchAll("list_item_ratings", b => b.order("item_id")).catch(() => []),
+    /* a coluna list_items.notes (página da viagem) pode ainda não existir: testa uma vez por abertura do app */
+    S.notesOk !== undefined ? S.notesOk : sb.from("list_items").select("notes").limit(1).then(r => r.error ? (colunaFalta(r.error) ? false : undefined) : true, () => undefined)
   ]);
+  S.notesOk = nok;
   S.ratings = rats;
   S.dates = dts; S.sections = secs; S.taskRem = rems;
   S.dayTitles = dtit;
@@ -612,7 +617,7 @@ function feedHTML() {
     <div class="avs">${ms.map(m => avatar(m)).join("")}</div>
     <h1 class="names">${esc(names)}</h1>
     <div class="bio">${start}</div>
-    <div class="stats"><div><b>${fmtN(posts.length)}</b><span>no feed</span></div><div><b>${fmtN(S.media.length)}</b><span>fotos e vídeos</span></div><div><b>${fmtN(S.trips.length)}</b><span>álbuns</span></div></div>
+    <div class="stats"><button type="button" data-act="verfeed" aria-label="${fmtN(posts.length)} fotos no feed. Ver o feed"><b>${fmtN(posts.length)}</b><span>fotos no feed</span></button><button type="button" data-act="verlistas" aria-label="${fmtN(S.lists.filter(l => l.auto_key !== "tasks").length)} listas compartilhadas. Abrir as listas"><b>${fmtN(S.lists.filter(l => l.auto_key !== "tasks").length)}</b><span>listas compartilhadas</span></button><button type="button" data-act="casaisamigos" aria-label="0 casais amigos. Saiba mais"><b>0</b><span>casais amigos</span></button></div>
     <div class="prof-btns"><button class="pbtn" data-act="editar">Editar perfil</button><button class="pbtn red" data-act="novo">Novo post</button></div>
   </div>
   ${invite}
@@ -1026,8 +1031,19 @@ function openNotas(id) {
     on: { fechar: () => closeSheet(), dar: t => setRating(id, +t.dataset.n) }
   });
 }
+/* ---- lista de viagens: reconhecida pelas seções "Viagens feitas" e "Wishlist" (só ela) ---- */
+const NOTES_MAX = 20000;
+const nomeSec = x => semAcento(x.title).trim();
+const ehViagens = L => { if (!L || L.auto_key === "tasks") return false; const n = secsOf(L.id).map(nomeSec); return n.includes("viagens feitas") && n.includes("wishlist"); };
+const secViagem = (L, nome) => secsOf(L.id).find(x => nomeSec(x) === nome) || null;
+const MODELO_VIAGEM = ["# Cidades", "", "# Restaurantes", "", "# Comentários", ""];
+const notaEscrita = it => { const n = String(it.notes || "").trim(); return !!n && n !== MODELO_VIAGEM.join("\n").trim(); };
+const paginaViagemOn = L => S.notesOk === true && ehViagens(L);
 function itemHTML(it, L) {
   const stars = L.rated ? notaHTML(it) : "";
+  if (paginaViagemOn(L)) {
+    return `<div class="citem viagem ${it.done ? "done" : ""}" data-item="${it.id}"><button class="cbox" data-check="${it.id}" aria-pressed="${it.done}" aria-label="${it.done ? "Desmarcar" : "Marcar"} como feita: ${esc(it.text)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button><div class="body"><button type="button" class="tx-pg" data-viagem="${it.id}" aria-label="Abrir a página da viagem: ${esc(it.text)}"><span class="tx-t">${esc(it.text)}</span>${notaEscrita(it) ? `<span class="pg-ico" role="img" aria-label="Tem anotações">${ic("doc", 16, 1.8)}</span>` : ""}</button>${stars}</div><button class="grip" data-grip="${it.id}" aria-label="Arrastar para mudar a ordem: ${esc(it.text)}">${ic("grip", 20, 2)}</button><button class="del" data-delitem="${it.id}" aria-label="Apagar item: ${esc(it.text)}">${ic("x", 18, 2)}</button></div>`;
+  }
   return `<div class="citem ${it.done ? "done" : ""}" data-item="${it.id}"><button class="cbox" data-check="${it.id}" aria-pressed="${it.done}" aria-label="${it.done ? "Desmarcar" : "Marcar"}: ${esc(it.text)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button><div class="body"><textarea class="tx-in" rows="1" maxlength="5000" data-edit="${it.id}" enterkeyhint="done" autocomplete="off" aria-label="Texto do item">${esc(it.text)}</textarea>${stars}</div><button class="grip" data-grip="${it.id}" aria-label="Arrastar para mudar a ordem: ${esc(it.text)}">${ic("grip", 20, 2)}</button><button class="del" data-delitem="${it.id}" aria-label="Apagar item: ${esc(it.text)}">${ic("x", 18, 2)}</button></div>`;
 }
 const addRowHTML = secId => `<div class="nadd"><span class="cbox" aria-hidden="true"></span><textarea class="nitem" rows="1" data-sec="${esc(secId || "")}" placeholder="Novo item" aria-label="Novo item" maxlength="5000" enterkeyhint="done" autocomplete="off" autocapitalize="sentences"></textarea></div>`;
@@ -1540,7 +1556,7 @@ function openProfile() {
       <label class="field"><span>Seu nome</span><input data-m="nome" maxlength="60" value="${esc(m.nome)}" autocomplete="given-name"></label>
       <label class="field"><span>Seu aniversário</span><input type="date" data-m="birthday" min="1900-01-01" max="${ymd(todayDate())}" value="${esc(m.birthday)}"><span class="help">Só ${esc(partnerName())} vê esse lembrete, um dia antes.</span></label>
       ${couplePart()}
-      <button class="cover-row" type="button" data-s="avatar"><span class="th" style="width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-family:var(--f-display);font-style:italic;font-size:22px;color:var(--red)">${mm.avatar_path ? imgTag(mm.avatar_path, "") : esc((mm.display_name || "?").charAt(0).toUpperCase())}</span><span><b style="display:block;font-size:15.5px">Sua foto</b><span style="font-size:13px;color:var(--ink-2)">${mm.avatar_path ? "Trocar a foto do seu perfil" : "Escolher uma foto sua"}</span></span></button>
+      <button class="cover-row" type="button" data-s="avatar"><span class="th" style="width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-family:var(--f-display);font-weight:700;font-size:20px;color:var(--red)">${mm.avatar_path ? imgTag(mm.avatar_path, "") : esc((mm.display_name || "?").charAt(0).toUpperCase())}</span><span><b style="display:block;font-size:15.5px">Sua foto</b><span style="font-size:13px;color:var(--ink-2)">${mm.avatar_path ? "Trocar a foto do seu perfil" : "Escolher uma foto sua"}</span></span></button>
       <button class="cover-row" type="button" data-s="capa"><span class="th ${c.cover_path ? "" : "none"}">${c.cover_path ? imgTag(c.cover_path, "") : ""}</span><span><b style="display:block;font-size:15.5px">Trocar foto de capa</b><span style="font-size:13px;color:var(--ink-2)">Escolher entre as fotos de vocês ou enviar uma nova</span></span></button>
       <div class="push-box"><b>Notificações dos compromissos</b><p class="d">${esc(PUSH_TXT[m.push] || "")}</p>${m.push === "on" ? '<button type="button" class="btn ghost" data-s="pushoff">Desativar neste aparelho</button>' : m.push === "off" ? '<button type="button" class="btn ghost" data-s="pushon">Ativar neste aparelho</button>' : ""}</div>
       <button class="btn" type="submit" style="margin-top:14px">Salvar</button>
@@ -2371,6 +2387,169 @@ function pedirEnvio() {
     });
   });
 }
+
+/* ============ "Casais amigos" (em breve) ============ */
+function openCasaisAmigos() {
+  openSheet({
+    focus: false,
+    view: () => `<span class="soon">Em breve</span><h3>Casais amigos</h3><p class="hint">Logo vocês vão poder seguir outros casais e ver as listas e as fotos que eles quiserem mostrar.</p><button type="button" class="btn ghost" data-s="fechar">Fechar</button>`,
+    on: { fechar: () => closeSheet() }
+  });
+}
+
+/* ============ página da viagem (notas de cada item da lista de viagens) ============
+   Texto puro guardado em list_items.notes: uma linha por bloco; tópico = linha que começa com "# ".
+   Cada bloco é um campo de texto próprio (sem contenteditable), então nada de HTML do usuário entra na tela. */
+const vnote = $("vnote");
+let VN = null;
+const parseNotes = t => {
+  const lines = t && String(t).trim() ? String(t).replace(/\r\n?/g, "\n").split("\n") : MODELO_VIAGEM;
+  const bl = lines.map(l => /^# /.test(l) ? { h: true, t: l.slice(2) } : { h: false, t: l });
+  const ult = bl[bl.length - 1]; if (!ult || ult.h || ult.t) bl.push({ h: false, t: "" });
+  return bl;
+};
+const serNotes = bl => bl.map(b => (b.h ? "# " : "") + String(b.t).replace(/\n/g, " ")).join("\n").replace(/\s+$/, "");
+const vnItem = () => VN && S.items.find(i => i.id === VN.id);
+function vnStatus(txt, err) {
+  const s = vnote.querySelector(".vn-status"); if (!s) return;
+  s.classList.toggle("err", !!err); s.textContent = err ? "Não consegui salvar. Tente de novo." : (txt || "");
+  if (err) s.dataset.vn = "salvar"; else s.removeAttribute("data-vn");
+}
+function vnBodyHTML() {
+  return VN.blocks.map((b, i) => {
+    const ant = VN.blocks[i - 1], ph = b.h ? "Tópico" : (ant && ant.h && !b.t ? "Escreva aqui" : "");
+    return `<textarea class="vn-b ${b.h ? "h" : ""}" rows="1" data-i="${i}" placeholder="${ph}" aria-label="${b.h ? "Tópico" : "Texto"}" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter">${esc(b.t)}</textarea>`;
+  }).join("");
+}
+function vnDrawBody(focusI, off) {
+  const box = vnote.querySelector(".vn-body"); if (!box) return;
+  box.innerHTML = vnBodyHTML();
+  box.querySelectorAll("textarea").forEach(fitTA);
+  if (focusI != null) { const el = box.querySelector(`[data-i="${focusI}"]`); if (el) { el.focus({ preventScroll: true }); const o = off == null ? el.value.length : off; el.setSelectionRange(o, o); } }
+  vnTool();
+}
+function vnTool() { const b = vnote.querySelector("[data-vn=topico]"); if (b) b.setAttribute("aria-pressed", String(!!(VN && VN.blocks[VN.focus] && VN.blocks[VN.focus].h))); }
+function vnChip() {
+  const it = vnItem(), c = vnote.querySelector(".vn-chip"); if (!it || !c) return;
+  c.classList.toggle("on", !!it.done); c.setAttribute("aria-pressed", String(!!it.done));
+  c.innerHTML = `<span class="vn-ck" aria-hidden="true">${ic("check", 13, 3.2)}</span>${it.done ? "Viagem feita" : "Wishlist"}<span class="vn-hint">${it.done ? "Toque para voltar à Wishlist" : "Toque para marcar como feita"}</span>`;
+}
+function abrirViagem(id) {
+  const it = S.items.find(i => i.id === id); if (!it || S.notesOk !== true) return;
+  VN = { id, blocks: parseNotes(it.notes), dirty: false, t: 0, saving: false, again: false, focus: 0 };
+  vnote.innerHTML = `<div class="vn-bar"><button type="button" class="back" data-vn="voltar" aria-label="Voltar para a lista">${ic("back", 22, 2.4)}${esc(((S.lists.find(l => l.id === it.list_id) || {}).title || "").replace(/^[^\p{L}\p{N}]+/u, "").trim() || "Voltar")}</button><span class="vn-status" role="status" aria-live="polite"></span><button type="button" class="vn-tool" data-vn="topico" aria-pressed="false" aria-label="Transformar a linha em tópico">Tópico</button></div>
+    <textarea class="vn-title" rows="1" maxlength="5000" aria-label="Nome da viagem" enterkeyhint="done" autocomplete="off">${esc(it.text)}</textarea>
+    <button type="button" class="vn-chip" data-vn="feita" aria-pressed="false"></button>
+    <div class="vn-body"></div>
+    <button type="button" class="vn-add" data-vn="novo">${ic("plus", 16, 2.4)}Novo tópico</button>`;
+  vnChip(); vnDrawBody(); fitTA(vnote.querySelector(".vn-title"));
+  vnote.scrollTop = 0; vnote.classList.add("on");
+}
+function closeViagem(quick) {
+  if (!VN) { vnote.classList.remove("on"); return; }
+  const st = VN; VN = null; vnote.classList.remove("on");
+  const act = document.activeElement; if (act && vnote.contains(act)) act.blur();
+  vnSalvar(st);
+  if (quick) vnote.innerHTML = "";
+  if (S.couple) render(true);
+}
+async function vnSalvar(st) {
+  st = st || VN; if (!st) return;
+  clearTimeout(st.t);
+  if (!st.dirty) return;
+  if (st.saving) { st.again = true; return; }
+  const it = S.items.find(i => i.id === st.id); if (!it) return;
+  let v = serNotes(st.blocks);
+  if (v.length > NOTES_MAX) v = v.slice(0, NOTES_MAX);
+  const antes = String(it.notes || "");
+  if ((!antes && v.trim() === MODELO_VIAGEM.join("\n").trim()) || v === antes) { st.dirty = false; return; }   /* modelo vazio não grava */
+  st.saving = true; if (VN === st) vnStatus("Salvando…");
+  try {
+    const novo = v.trim() ? v : null;
+    await q(sb.from("list_items").update({ notes: novo }).eq("id", it.id));
+    it.notes = novo; touchList(it.list_id);
+    if (serNotes(st.blocks).slice(0, NOTES_MAX) === v) st.dirty = false;
+    if (VN === st) vnStatus("Salvo");
+  } catch (e) {
+    if (colunaFalta(e) && !isNet(e)) {   /* a coluna não existe: esconde a página e volta a editar o texto direto na lista */
+      S.notesOk = false; st.dirty = false; if (VN === st) { VN = null; vnote.classList.remove("on"); } render(true);
+      toast("As páginas das viagens ainda não estão disponíveis."); st.saving = false; return;
+    }
+    if (VN === st) vnStatus("", true);
+  }
+  st.saving = false;
+  if (st.again) { st.again = false; vnSalvar(st); }
+}
+function vnAgendar() {
+  if (!VN) return; VN.dirty = true; vnStatus(""); clearTimeout(VN.t);
+  const st = VN; st.t = setTimeout(() => vnSalvar(st), 800);
+}
+function vnLimite() {
+  if (serNotes(VN.blocks).length > NOTES_MAX) { toast("Esta página chegou ao limite de texto."); return true; }
+  return false;
+}
+async function vnSalvarTitulo(el) {
+  const it = vnItem(); if (!it) return;
+  const v = el.value.replace(/\s+/g, " ").trim();
+  if (!v) { el.value = it.text; fitTA(el); return; }
+  if (v === it.text) { el.value = v; fitTA(el); return; }
+  const old = it.text; it.text = v; el.value = v; fitTA(el);
+  try { await q(sb.from("list_items").update({ text: v }).eq("id", it.id)); touchList(it.list_id); }
+  catch (e) { it.text = old; if (el.isConnected) { el.value = old; fitTA(el); } toast(friendly(e)); }
+}
+vnote.addEventListener("click", async e => {
+  const t = e.target.closest("[data-vn]"); if (!t || !VN) return;
+  const a = t.dataset.vn;
+  if (a === "voltar") return closeViagem();
+  if (a === "salvar") { VN.dirty = true; return vnSalvar(VN); }
+  if (a === "novo") { VN.blocks.push({ h: true, t: "" }, { h: false, t: "" }); vnDrawBody(VN.blocks.length - 2, 0); vnAgendar(); const m = vnote.querySelector(`[data-i="${VN.blocks.length - 2}"]`); if (m) m.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+  if (a === "topico") { const b = VN.blocks[VN.focus]; if (!b) return; b.h = !b.h; const o = (vnote.querySelector(`[data-i="${VN.focus}"]`) || {}).selectionStart; vnDrawBody(VN.focus, o); vnAgendar(); return; }
+  if (a === "feita") {
+    const it = vnItem(); if (!it || VN.busyChip) return; VN.busyChip = true;
+    try { await toggleItem(it.id); } finally { if (VN) { VN.busyChip = false; vnChip(); } }
+  }
+});
+/* os botões da barra não tiram o foco do texto (o teclado do celular não fecha) */
+vnote.addEventListener("pointerdown", e => { if (e.target.closest(".vn-tool")) e.preventDefault(); });
+vnote.addEventListener("focusin", e => { const t = e.target; if (VN && t.classList && t.classList.contains("vn-b")) { VN.focus = +t.dataset.i; vnTool(); } });
+vnote.addEventListener("input", e => {
+  const el = e.target; if (!VN || !el.classList) return;
+  if (el.classList.contains("vn-title")) { if (/\n/.test(el.value)) { el.value = el.value.replace(/\n+/g, " "); el.blur(); } fitTA(el); return; }
+  if (!el.classList.contains("vn-b")) return;
+  const i = +el.dataset.i, b = VN.blocks[i]; if (!b) return;
+  if (/\n/.test(el.value)) {   /* Enter ou colar várias linhas: cada linha vira um bloco */
+    const pos = el.selectionStart, antes = el.value.slice(0, pos), li = (antes.match(/\n/g) || []).length;
+    const lines = el.value.replace(/\r\n?/g, "\n").split("\n"), off = antes.length - (antes.lastIndexOf("\n") + 1);
+    b.t = lines[0];
+    const novos = lines.slice(1).map(l => /^# /.test(l) ? { h: true, t: l.slice(2) } : { h: false, t: l });
+    VN.blocks.splice(i + 1, 0, ...novos);
+    if (vnLimite()) { VN.blocks.splice(i + 1, novos.length); b.t = el.value.split("\n")[0]; }
+    vnDrawBody(i + li, li > 0 && /^# /.test(lines[li]) ? Math.max(0, off - 2) : off); vnAgendar(); return;
+  }
+  if (!b.h && /^# /.test(el.value)) { b.h = true; b.t = el.value.slice(2); vnDrawBody(i, 0); vnAgendar(); return; }
+  b.t = el.value; fitTA(el);
+  if (vnLimite()) { b.t = b.t.slice(0, Math.max(0, b.t.length - 200)); el.value = b.t; }
+  vnAgendar();
+});
+vnote.addEventListener("keydown", e => {
+  const el = e.target; if (!VN || !el.classList) return;
+  if (el.classList.contains("vn-title") && e.key === "Enter") { e.preventDefault(); el.blur(); return; }
+  if (!el.classList.contains("vn-b") || e.key !== "Backspace" || e.isComposing) return;
+  const i = +el.dataset.i, b = VN.blocks[i];
+  if (!b || el.selectionStart !== 0 || el.selectionEnd !== 0) return;
+  if (b.h) { e.preventDefault(); b.h = false; vnDrawBody(i, 0); vnAgendar(); return; }
+  if (i === 0) return;
+  e.preventDefault();
+  const prev = VN.blocks[i - 1], tam = prev.t.length;
+  prev.t += b.t; VN.blocks.splice(i, 1);
+  if (!VN.blocks.length) VN.blocks.push({ h: false, t: "" });
+  vnDrawBody(i - 1, tam); vnAgendar();
+});
+vnote.addEventListener("focusout", e => { if (e.target.classList && e.target.classList.contains("vn-title")) vnSalvarTitulo(e.target); });
+/* ao sair do app com algo por salvar, salva na hora */
+document.addEventListener("visibilitychange", () => { if (document.hidden && VN && VN.dirty) vnSalvar(VN); });
+window.addEventListener("pagehide", () => { if (VN && VN.dirty) vnSalvar(VN); });
+
 /* ============ ações: listas ============ */
 async function touchList(id) {
   const now = new Date().toISOString();
@@ -2402,6 +2581,18 @@ function openNewList() {
     on: { modelo: t => newList(MODELOS.find(m => m.k === t.dataset.k)), branco: () => newList(null) }
   });
 }
+/* viagem marcada como feita sai da Wishlist para o TOPO de "Viagens feitas"; desmarcada, volta para o topo da Wishlist */
+async function moverViagem(it) {
+  const L = S.lists.find(l => l.id === it.list_id); if (!ehViagens(L)) return;
+  const feitas = secViagem(L, "viagens feitas"), wish = secViagem(L, "wishlist"), atual = it.section_id || null;
+  let alvo = null, msg = "";
+  if (it.done && atual === wish.id) { alvo = feitas; msg = "Foi para Viagens feitas."; }
+  else if (!it.done && atual === feitas.id) { alvo = wish; msg = "Voltou para a Wishlist."; }
+  if (!alvo) return;
+  const primeiro = itemsIn(L.id, alvo.id).find(i => i.id !== it.id);
+  await moveItemTo(it.id, alvo.id, null, primeiro ? primeiro.id : null);
+  if ((it.section_id || null) === alvo.id) toast(msg);
+}
 async function toggleItem(id) {
   const it = S.items.find(i => i.id === id); if (!it) return;
   const tarefa = isTask(it), antes = { done: it.done, done_by: it.done_by, done_at: it.done_at };
@@ -2410,7 +2601,7 @@ async function toggleItem(id) {
   render(true);
   try {
     if (tarefa) { Object.assign(it, await q(sb.from("list_items").update({ done: it.done }).eq("id", id).select().single())); render(true); avisarTarefas(); }
-    else { await q(sb.from("list_items").update({ done: it.done }).eq("id", id)); touchList(it.list_id); }
+    else { await q(sb.from("list_items").update({ done: it.done }).eq("id", id)); touchList(it.list_id); await moverViagem(it); }
   }
   catch (e) { Object.assign(it, antes); render(true); toast(friendly(e)); }
 }
@@ -3100,14 +3291,14 @@ function copyCode() {
 function refreshViews() { render(true); if (UI.panel) renderPanel(); if (UI.viewer) renderViewer(); if (UI.feedList) renderFeedList(); }
 $("tabbar").addEventListener("click", e => {
   const b = e.target.closest(".tab"); if (!b) return;
-  closePanel(); closeViewer(); closeFeedList(); UI.sel = null; if (b.dataset.tab === "fotos") UI.seg = "albuns";   /* Fotos abre sempre em Álbuns */
+  closePanel(); closeViewer(); closeFeedList(); closeViagem(); UI.sel = null; if (b.dataset.tab === "fotos") UI.seg = "albuns";   /* Fotos abre sempre em Álbuns */
   if (b.dataset.tab === UI.tab && UI.tab === "listas") UI.openList = null;
   UI.tab = b.dataset.tab; render();
   view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter");
 });
 let sugBusy = false;
 $("main").addEventListener("click", e => {
-  const t = e.target.closest("[data-media],[data-act],[data-seg],[data-list],[data-check],[data-delitem],[data-day],[data-mon],[data-trip],[data-place],[data-delev],[data-ev],[data-sug],[data-rate],[data-delsec],[data-pm],[data-dayname],[data-pday],[data-tarefa]");
+  const t = e.target.closest("[data-media],[data-act],[data-seg],[data-list],[data-check],[data-delitem],[data-day],[data-mon],[data-trip],[data-place],[data-delev],[data-ev],[data-sug],[data-rate],[data-delsec],[data-pm],[data-dayname],[data-pday],[data-tarefa],[data-viagem]");
   if (!t) return;
   const d = t.dataset;
   if (d.media) return openFeedList(d.media);
@@ -3123,6 +3314,7 @@ $("main").addEventListener("click", e => {
   if (d.seg) { UI.seg = d.seg; UI.sel = null; return render(); }
   if (d.trip) return openPanel("trip", d.trip);
   if (d.list) { UI.openList = d.list; return render(); }
+  if (d.viagem) return abrirViagem(d.viagem);
   if (d.tarefa) return openTarefa(d.tarefa);
   if (d.check) return toggleItem(d.check);
   if (d.delitem) return deleteItem(d.delitem);
@@ -3156,6 +3348,9 @@ $("main").addEventListener("click", e => {
     "s-apagar": () => UI.sel && UI.sel.size && !UI.busy && apagarFotos([...UI.sel]),
     novatarefa: () => openTarefa(null), vertarefas: () => { if (tasksList()) { UI.tab = "tarefas"; render(); } },
     feitas: () => { UI.tarefasFeitas = !UI.tarefasFeitas; render(true); },
+    verfeed: () => { const g = view.querySelector(".grid.rev,.empty-state"); if (g) g.scrollIntoView({ behavior: "smooth", block: "start" }); },
+    verlistas: () => { UI.openList = null; UI.tab = "listas"; render(); view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter"); },
+    casaisamigos: openCasaisAmigos,
     novalista: openNewList, novasecao: newSection, darnota: toggleRated, organizar, voltarlista: () => { UI.openList = null; render(); }, fixar: togglePin, apagarlista: deleteList, copiarlista: copyList,
     hoje: () => { const n = todayDate(); UI.calY = n.getFullYear(); UI.calM = n.getMonth(); UI.selDay = ymd(n); render(true); },
     evento: () => openEventForm(), calendarios: openCalendarios, google: () => openGoogleAgenda(), gcgo: gcGoSemLink
@@ -3334,7 +3529,7 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
   });
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
-  if (e.data && e.data.tipo === "abrir-calendario" && S.couple) { closePanel(); closeViewer(); closeSheet(); UI.tab = "cal"; render(); }
+  if (e.data && e.data.tipo === "abrir-calendario" && S.couple) { closeViagem(); closePanel(); closeViewer(); closeSheet(); UI.tab = "cal"; render(); }
   if (e.data && e.data.tipo === "abrir-tarefa" && S.couple) abrirTarefaDoAviso(e.data.id, e.data.modo);
   if (e.data && e.data.tipo === "abrir-fotos" && S.couple) { closePanel(); closeViewer(); closeFeedList(); closeSheet(); UI.tab = "fotos"; UI.seg = "comp"; UI.sel = null; render(); }
 });
