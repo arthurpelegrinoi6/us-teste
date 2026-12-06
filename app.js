@@ -617,11 +617,11 @@ function feedHTML() {
     <div class="avs">${ms.map(m => avatar(m)).join("")}</div>
     <h1 class="names">${esc(names)}</h1>
     <div class="bio">${start}</div>
+    ${aboutHTML()}
     <div class="stats"><button type="button" data-act="verfeed" aria-label="${fmtN(posts.length)} fotos no feed. Ver o feed"><b>${fmtN(posts.length)}</b><span>fotos no feed</span></button><button type="button" data-act="verlistas" aria-label="${fmtN(S.lists.filter(l => l.auto_key !== "tasks").length)} listas compartilhadas. Abrir as listas"><b>${fmtN(S.lists.filter(l => l.auto_key !== "tasks").length)}</b><span>listas compartilhadas</span></button><button type="button" data-act="casaisamigos" aria-label="0 casais amigos. Saiba mais"><b>0</b><span>casais amigos</span></button></div>
     <div class="prof-btns"><button class="pbtn" data-act="editar">Editar perfil</button><button class="pbtn red" data-act="novo">Novo post</button></div>
   </div>
   ${invite}
-  ${aboutHTML()}
   ${posts.length ? `<div class="grid rev">${posts.map(m => tile(m, "", true)).join("")}</div>` : `<div class="empty-state"><h3>O feed de vocês começa aqui</h3><p>Escolha as fotos que contam a história de vocês e elas aparecem nesta grade.</p><button class="btn small" data-act="novo">Fazer o primeiro post</button></div>`}
   <div style="height:16px"></div>`;
 }

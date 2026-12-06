@@ -760,3 +760,8 @@ a.song-line:active .go{opacity:.7}
 .vn-b.h{margin-top:16px;padding-top:6px;font-size:19px;font-weight:700;letter-spacing:-.025em;line-height:1.25}
 .vn-b.h:first-child{margin-top:0}
 .vn-add{display:flex;align-items:center;gap:6px;margin:10px 20px 0;min-height:44px;color:var(--red);font-weight:600;font-size:15px}
+
+/* us-v27: música/frase do casal logo abaixo do "Desde", dentro do perfil, antes dos números */
+.prof .about{margin:14px 0 0}
+.prof .addlink{margin:8px 0 0}
+.prof .about + .stats{border-top:0;margin-top:0}
